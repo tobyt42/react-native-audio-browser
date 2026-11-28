@@ -351,6 +351,10 @@ export interface AndroidSetupOptions extends AndroidUpdateOptions {
    *   Enable with specific requirements for gapless playback and playback rate changes;
    *   an omitted field is not required, so `{}` enables offload with no requirements
    *
+   * Offload skips audio processing, so a Channel Mode other than `'stereo'`
+   * turns it off while that mode is set; `'stereo'` brings these preferences
+   * back.
+   *
    * @default false
    */
   audioOffload?: boolean | AndroidAudioOffloadSettings

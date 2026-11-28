@@ -34,7 +34,9 @@ export function getChannelMode(): ChannelMode {
  * reset. The library does not save it: an app that wants it to survive a
  * relaunch sets it again after `setupPlayer`.
  * @param mode - The channel mode to set
- * @remarks On Android and iOS, ignored before `setupPlayer` resolves.
+ * @remarks On Android and iOS, ignored before `setupPlayer` resolves. On
+ * Android, a mode other than `'stereo'` turns `audioOffload` off while it is
+ * set, as offload skips the processing the mode needs.
  */
 export function setChannelMode(mode: ChannelMode): void {
   nativeBrowser.setChannelMode(mode)

@@ -53,6 +53,18 @@ plays the source unchanged. While one plays, the player keeps the mode and
 `getChannelMode()` still returns it, and it applies again as soon as playback
 returns to the phone. No API reports whether the mode currently applies.
 
+### Audio offload (Android)
+
+Audio offload skips the audio processing that Channel Mode needs. While the
+mode is `'left'` or `'right'`, the player turns
+[`audioOffload`](/guide/configuration#android-options-android) off. When the mode
+returns to `'stereo'`, the offload preferences from setup apply again. Without
+`audioOffload` in setup, Channel Mode never turns offload on.
+
+Switching mode while offload is on can cause a short gap in playback while the
+player moves the audio between the hardware decoder and the processing path.
+The position is kept.
+
 ## Web
 
 On web, Channel Mode needs `web.audioProcessing`, which is off by default:
