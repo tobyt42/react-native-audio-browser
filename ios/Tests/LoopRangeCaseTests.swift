@@ -23,7 +23,7 @@ private struct LoopRangeCase: Decodable {
 }
 
 private struct LoopRangeStep: Decodable {
-  enum Action: String, Decodable { case set, clear, seek, play, advance, advanceToLoop, prepare }
+  enum Action: String, Decodable { case set, clear, seek, play, advance, advanceToLoop, prepare, queue, next, previous, skip, loadTrack, endTrack, restore, favorite }
   struct Range: Decodable {
     let start: Double
     let end: Double
@@ -39,11 +39,13 @@ private struct LoopRangeStep: Decodable {
     let changes: Int?
     let cleared: Bool?
     let error: String?
+    let activeTrack: String?
+    let checksActiveTrack: Bool
 
-    enum CodingKeys: String, CodingKey { case range, position, positionAtLeast, positionAtMost, changes, cleared, error }
+    enum CodingKeys: String, CodingKey { case range, position, positionAtLeast, positionAtMost, changes, cleared, error, activeTrack }
 
     init(from decoder: Decoder) throws {
-      try rejectUnknownKeys(decoder, allowed: ["range", "position", "positionAtLeast", "positionAtMost", "changes", "cleared", "error"])
+      try rejectUnknownKeys(decoder, allowed: ["range", "position", "positionAtLeast", "positionAtMost", "changes", "cleared", "error", "activeTrack"])
       let c = try decoder.container(keyedBy: CodingKeys.self)
       checksRange = c.contains(.range)
       range = try c.decodeIfPresent(Range.self, forKey: .range)
@@ -53,6 +55,8 @@ private struct LoopRangeStep: Decodable {
       changes = try c.decodeIfPresent(Int.self, forKey: .changes)
       cleared = try c.decodeIfPresent(Bool.self, forKey: .cleared)
       error = try c.decodeIfPresent(String.self, forKey: .error)
+      checksActiveTrack = c.contains(.activeTrack)
+      activeTrack = try c.decodeIfPresent(String.self, forKey: .activeTrack)
     }
   }
 
@@ -60,17 +64,23 @@ private struct LoopRangeStep: Decodable {
   let range: Range?
   let position: Double?
   let seconds: Double?
+  let tracks: [String]?
+  let index: Int?
+  let trackId: String?
   let expect: Expected?
 
-  enum CodingKeys: String, CodingKey { case action, range, position, seconds, expect }
+  enum CodingKeys: String, CodingKey { case action, range, position, seconds, expect, tracks, index, trackId }
 
   init(from decoder: Decoder) throws {
-    try rejectUnknownKeys(decoder, allowed: ["action", "range", "position", "seconds", "expect"])
+    try rejectUnknownKeys(decoder, allowed: ["action", "range", "position", "seconds", "expect", "tracks", "index", "trackId"])
     let c = try decoder.container(keyedBy: CodingKeys.self)
     action = try c.decode(Action.self, forKey: .action)
     range = try c.decodeIfPresent(Range.self, forKey: .range)
     position = try c.decodeIfPresent(Double.self, forKey: .position)
     seconds = try c.decodeIfPresent(Double.self, forKey: .seconds)
+    tracks = try c.decodeIfPresent([String].self, forKey: .tracks)
+    index = try c.decodeIfPresent(Int.self, forKey: .index)
+    trackId = try c.decodeIfPresent(String.self, forKey: .trackId)
     expect = try c.decodeIfPresent(Expected.self, forKey: .expect)
   }
 }
@@ -114,11 +124,25 @@ struct LoopRangeCaseTests {
       }
       engine.duration = testCase.durationKnown ? 30 : 0
       engine.emit(.itemPrepared(likelyToKeepUp: true))
+      func track(_ id: String) -> Track { Track(id: id, src: "https://example.com/\(id).mp3") }
       for step in testCase.steps {
         var cleared: Bool?
         var caughtError: Error?
         do {
           switch step.action {
+          case .queue: try player.setQueue(#require(step.tracks).map(track), initialIndex: step.index ?? 0)
+          case .next: player.next()
+          case .previous: player.previous()
+          case .skip: try player.skipTo(#require(step.index))
+          case .loadTrack: try player.load(track(#require(step.trackId)))
+          case .endTrack: engine.emit(.playedToEnd)
+          case .restore:
+            let current = try #require(player.currentTrack)
+            player.restore(PersistedPlaybackState(
+              track: JsonTrack(from: current), positionMs: nil, repeatMode: "off", shuffleEnabled: false,
+              playbackSpeed: 1, queue: player.tracks.map(JsonTrack.init(from:)), queueIndex: player.currentIndex,
+            ), queue: nil, playWhenReady: nil)
+          case .favorite: player.replaceEach { $0.copying(favorited: true) }
           case .set: try player.setLoopRange(#require(step.range).value)
           case .clear: cleared = player.clearLoopRange()
           case .seek: try player.seek(to: #require(step.position))
@@ -169,12 +193,17 @@ struct LoopRangeCaseTests {
         } else {
           #expect(caughtError == nil)
         }
+        if [.queue, .next, .previous, .skip, .loadTrack, .endTrack].contains(step.action), player.currentTrack != nil {
+          engine.duration = 30
+          engine.emit(.itemPrepared(likelyToKeepUp: true))
+        }
         guard let expected = step.expect else { continue }
         let context = Comment(rawValue: testCase.name)
         if expected.checksRange {
           #expect(player.loopRange?.start == expected.range?.start, context)
           #expect(player.loopRange?.end == expected.range?.end, context)
         }
+        if expected.checksActiveTrack { #expect(player.currentTrack?.id == expected.activeTrack, context) }
         if let position = expected.position { #expect(abs(player.currentTime - position) <= 0.25, context) }
         if let lower = expected.positionAtLeast { #expect(player.currentTime >= lower, context) }
         if let upper = expected.positionAtMost { #expect(player.currentTime <= upper, context) }

@@ -856,6 +856,7 @@ internal constructor(
 
   /** Replaces the current track, keeping the rest of the queue; on an empty queue, adds it. */
   fun load(track: Track) {
+    clearLoopRange()
     playGeneration++
     if (sessionPlayer.mediaItemCount == 0) {
       add(track)
@@ -947,6 +948,7 @@ internal constructor(
   ) {
     playGeneration++
     val mediaItems = TrackFactory.toMedia3(tracks).toMutableList()
+    clearLoopRange()
     sessionPlayer.setMediaItems(mediaItems, startIndex, startPositionMs)
     leadShuffleOrder(startIndex, mediaItems.size)
     queueSourcePath = sourcePath
@@ -984,7 +986,12 @@ internal constructor(
   fun replaceTrack(index: Int, track: Track) {
     validateIndex(index)
     val isCurrent = index == currentIndex
-    if (isCurrent) nowPlaying.forgetPublished()
+    if (isCurrent) {
+      val previous = currentTrack
+      if (previous?.id != track.id || previous?.src != track.src || previous?.path != track.path)
+        clearLoopRange()
+      nowPlaying.forgetPublished()
+    }
     sessionPlayer.replaceMediaItem(index, TrackFactory.toMedia3(track))
     if (isCurrent) nowPlaying.render()
   }
