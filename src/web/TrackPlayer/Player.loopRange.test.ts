@@ -5,9 +5,9 @@ import type { LoopRange } from '../../features/loopRange'
 import type { Track } from '../../types'
 import cases from '../../../spec/loop-range-cases.json'
 import '../__tests__/lifecycleHarness'
-import { Player } from './Player'
+import { NativeAudioBrowser } from '../NativeAudioBrowser'
 
-class TestPlayer extends Player {
+class TestPlayer extends NativeAudioBrowser {
   async setup(): Promise<void> {
     await this.setupPlayer({})
     const element = this.requireElement()
@@ -40,9 +40,20 @@ class TestPlayer extends Player {
 describe('Loop Range shared conformance', () => {
   let player: TestPlayer
   let changes: number
+  let remoteSeek: (details: { seekTime: number }) => void
 
   beforeEach(async () => {
     vi.useFakeTimers()
+    vi.stubGlobal('MediaMetadata', class {})
+    vi.stubGlobal('navigator', {
+      onLine: true,
+      mediaSession: {
+        setActionHandler: (action: string, handler: typeof remoteSeek) => {
+          if (action === 'seekto') remoteSeek = handler
+        },
+        setPositionState: () => {}
+      }
+    })
     ;(globalThis as unknown as { __DEV__: boolean }).__DEV__ = false
     player = new TestPlayer()
     await player.setup()
@@ -54,6 +65,7 @@ describe('Loop Range shared conformance', () => {
     player.clearLoopRange()
     document.body.replaceChildren()
     vi.useRealTimers()
+    vi.unstubAllGlobals()
   })
 
   it('turns the loop between media position events', () => {
@@ -73,6 +85,7 @@ describe('Loop Range shared conformance', () => {
           action: string
           range?: LoopRange
           position?: number
+          offset?: number
           seconds?: number
           expect?: Record<string, unknown>
         }
@@ -87,12 +100,33 @@ describe('Loop Range shared conformance', () => {
           case 'seek':
             player.seekTo(action.position!)
             break
+          case 'seekBy':
+            player.seekBy(action.offset!)
+            break
+          case 'remoteSeek':
+            remoteSeek({ seekTime: action.position! })
+            break
           case 'play':
             player.play()
             break
           case 'advance':
             player.advance(action.seconds!)
             break
+          case 'advanceToLoop': {
+            let previous = player.getProgress().position
+            let looped = false
+            for (let elapsed = 0; elapsed < action.seconds!; elapsed += 0.01) {
+              player.advance(0.01)
+              const position = player.getProgress().position
+              if (position < previous - 0.001) {
+                looped = true
+                break
+              }
+              previous = position
+            }
+            expect(looped).toBe(true)
+            break
+          }
           default:
             throw new Error(`Unknown Loop Range action: ${action.action}`)
         }
@@ -108,6 +142,16 @@ describe('Loop Range shared conformance', () => {
               break
             case 'changes':
               expect(changes).toBe(value)
+              break
+            case 'positionAtLeast':
+              expect(player.getProgress().position).toBeGreaterThanOrEqual(
+                Number(value)
+              )
+              break
+            case 'positionAtMost':
+              expect(player.getProgress().position).toBeLessThanOrEqual(
+                Number(value)
+              )
               break
             case 'cleared':
               expect(cleared).toBe(value)

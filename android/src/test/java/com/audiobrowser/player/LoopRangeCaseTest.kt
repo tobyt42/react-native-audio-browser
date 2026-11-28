@@ -11,6 +11,7 @@ import com.audiobrowser.util.TrackFactory
 import com.margelo.nitro.audiobrowser.LoopRange
 import java.lang.reflect.Proxy
 import java.time.Duration
+import java.util.concurrent.TimeUnit
 import kotlinx.serialization.json.*
 import org.junit.After
 import org.junit.Assert.*
@@ -91,7 +92,33 @@ class LoopRangeCaseTest {
             player.play()
             until("playing") { player.exoPlayer.isPlaying }
           }
+          "seekBy" -> {
+            player.seekBy(
+              (step.getValue("offset").jsonPrimitive.double * 1000).toLong(),
+              TimeUnit.MILLISECONDS,
+            )
+            settle()
+          }
+          "remoteSeek" -> {
+            player.forwardingPlayer.seekTo(
+              (step.getValue("position").jsonPrimitive.double * 1000).toLong()
+            )
+            settle()
+          }
           "advance" -> advance(step.getValue("seconds").jsonPrimitive.double)
+          "advanceToLoop" -> {
+            var previous = player.exoPlayer.currentPosition
+            var looped = false
+            repeat((step.getValue("seconds").jsonPrimitive.double * 100).toInt()) {
+              if (!looped) {
+                advance(0.01)
+                val position = player.exoPlayer.currentPosition
+                if (position < previous - 1) looped = true
+                previous = position
+              }
+            }
+            assertTrue("$name: playback must loop", looped)
+          }
           else -> error("$name: unknown action $step")
         }
         step["expect"]?.jsonObject?.forEach { (key, value) ->
@@ -104,6 +131,16 @@ class LoopRangeCaseTest {
                 0.25,
               )
             "changes" -> assertEquals(name, value.jsonPrimitive.int, changes)
+            "positionAtLeast" ->
+              assertTrue(
+                name,
+                player.exoPlayer.currentPosition / 1000.0 >= value.jsonPrimitive.double,
+              )
+            "positionAtMost" ->
+              assertTrue(
+                name,
+                player.exoPlayer.currentPosition / 1000.0 <= value.jsonPrimitive.double,
+              )
             "cleared" -> assertEquals(name, value.jsonPrimitive.boolean, cleared)
             "range" ->
               if (value is JsonNull) assertNull(name, player.getLoopRange())
@@ -139,6 +176,7 @@ class LoopRangeCaseTest {
   private fun advance(seconds: Double) {
     repeat((seconds * 100).toInt()) {
       ShadowSystemClock.advanceBy(Duration.ofMillis(10))
+      shadowOf(player.exoPlayer.playbackLooper).idle()
       Thread.sleep(10)
       shadowOf(Looper.getMainLooper()).idle()
     }
