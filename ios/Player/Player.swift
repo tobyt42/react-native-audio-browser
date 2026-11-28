@@ -738,7 +738,8 @@ final class Player {
        range.end >= currentTime,
        duration <= 0 || range.end >= duration
     {
-      seek(to: range.start)
+      sleepTimerManager.onTrackPlayedToEnd()
+      if playWhenReady { seek(to: range.start) }
       return
     }
     sleepTimerManager.onTrackPlayedToEnd()
@@ -861,7 +862,8 @@ final class Player {
 
   private func loopBoundaryReached(_ identifier: Int) {
     guard identifier == loopBoundaryIdentifier, let range = loopRange, playWhenReady else { return }
-    seek(to: range.start)
+    sleepTimerManager.onTrackPlayedToEnd()
+    if playWhenReady { seek(to: range.start) }
   }
 
   // MARK: - Seeking

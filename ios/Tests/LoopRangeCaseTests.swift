@@ -200,4 +200,24 @@ struct LoopRangeCaseTests {
     #expect(engine.seekCalls.isEmpty)
     #expect(player.loopRange == nil)
   }
+
+  @Test func endOfTrackSleepWinsWhenItemEndArrivesBeforeBoundary() throws {
+    let engine = MockPlayerEngine()
+    engine.onSeek = { [weak engine] in engine?.currentTime = $0 }
+    let player = makePlayer(engine: engine)
+    try player.setQueue([Track(id: "a", src: "https://example.com/a.mp3")], playWhenReady: true)
+    engine.duration = 30
+    engine.emit(.itemPrepared(likelyToKeepUp: true))
+    try player.setLoopRange(LoopRange(start: 20, end: 40))
+    player.sleepTimerManager.setToEndOfTrack()
+    engine.currentTime = 30
+
+    engine.emit(.playedToEnd)
+
+    #expect(!player.playWhenReady)
+    #expect(engine.currentTime == 30)
+    #expect(player.sleepTimerManager.get() == nil)
+    #expect(player.loopRange?.start == 20)
+  }
+
 }
