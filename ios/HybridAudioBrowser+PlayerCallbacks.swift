@@ -55,6 +55,7 @@ extension HybridAudioBrowser: PlayerCallbacks, AVPlayerEngineCallbacks {
   }
 
   public func playerDidChangeChannelMode(_ event: ChannelModeChangedEvent) {
+    channelMode = event.mode
     onChannelModeChanged(event)
   }
 

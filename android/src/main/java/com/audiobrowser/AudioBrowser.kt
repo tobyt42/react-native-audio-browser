@@ -269,6 +269,10 @@ class AudioBrowser : HybridAudioBrowserSpec(), ServiceConnection {
   private var pendingPlayWhenReady: Boolean? = null
   private var pendingRepeatMode: RepeatMode? = null
 
+  private val chosenChannelMode = ChosenChannelMode { mode ->
+    post { onChannelModeChanged(ChannelModeChangedEvent(mode)) }
+  }
+
   private fun post(block: () -> Unit) = handler.post(block)
 
   // MARK: Browser callbacks
@@ -938,10 +942,14 @@ class AudioBrowser : HybridAudioBrowserSpec(), ServiceConnection {
 
   override fun getVolume(): Double = readPlayer(1.0) { it.volume.toDouble() }
 
-  override fun setChannelMode(mode: ChannelMode) =
-    commandPlayer("setChannelMode") { it.channelMode = mode }
+  // Kept before setup too, and handed to each Player that connects: see ChosenChannelMode.
+  override fun setChannelMode(mode: ChannelMode) = runBlockingOnMain {
+    chosenChannelMode.set(mode, connectedPlayer)
+  }
 
-  override fun getChannelMode(): ChannelMode = readPlayer(ChannelMode.STEREO) { it.channelMode }
+  override fun getChannelMode(): ChannelMode = runBlockingOnMain {
+    chosenChannelMode.get(connectedPlayer)
+  }
 
   override fun setRate(rate: Double) =
     commandPlayer("setRate") { it.playbackSpeed = rate.toFloat() }
@@ -1217,6 +1225,8 @@ class AudioBrowser : HybridAudioBrowserSpec(), ServiceConnection {
     launchInScope {
       connectedService =
         (serviceBinder as Service.LocalBinder).service.apply {
+          // Before the callbacks: the app already heard the mode it chose.
+          chosenChannelMode.handTo(player)
           player.setCallbacks(callbacks)
           player.applyOptions(updateOptions)
           player.setupForModule(setupOptions)

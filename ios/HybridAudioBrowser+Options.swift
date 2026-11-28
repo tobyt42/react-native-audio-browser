@@ -55,6 +55,8 @@ public extension HybridAudioBrowser {
       audioSession: AudioSessionController.shared,
       callbacks: self,
       retry: RetryLoop(online: networkMonitor.isOnline),
+      // Kept by the bridge, so a mode set before setup, or on the player this one replaces, stays.
+      channelMode: channelMode,
     )
     if let retry = options.retry { newPlayer.retry.updatePolicy(from: retry) }
     newEngine.nowPlayingUpdater.source = newPlayer
@@ -72,9 +74,6 @@ public extension HybridAudioBrowser {
     if let oldPlayer, oldPlayer.shuffleEnabled != newPlayer.shuffleEnabled {
       playerDidChangeShuffleEnabled(newPlayer.shuffleEnabled)
     }
-    // The Channel Mode is a setting of the player, so it outlives the player object (and reaches
-    // the new engine through the setter).
-    if let oldPlayer { newPlayer.channelMode = oldPlayer.channelMode }
     // The stored options outlive the player, so a re-setup applies them to the new one.
     applyOptions()
     playerAndConfiguredBrowser.check()
