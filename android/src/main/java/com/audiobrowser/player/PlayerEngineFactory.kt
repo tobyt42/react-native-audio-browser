@@ -4,7 +4,7 @@ import android.content.Context
 import androidx.media3.common.AudioAttributes
 import androidx.media3.common.C
 import androidx.media3.common.MediaItem
-import androidx.media3.common.TrackSelectionParameters
+import androidx.media3.common.TrackSelectionParameters.AudioOffloadPreferences
 import androidx.media3.common.audio.AudioProcessor
 import androidx.media3.datasource.cache.SimpleCache
 import androidx.media3.exoplayer.DefaultRenderersFactory
@@ -12,9 +12,11 @@ import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.audio.AudioSink
 import androidx.media3.exoplayer.audio.DefaultAudioSink
 import androidx.media3.exoplayer.upstream.DefaultBandwidthMeter
+import com.audiobrowser.model.AudioOffloadOptions
 import com.audiobrowser.model.PlayerSetupOptions
 import com.audiobrowser.util.AndroidAudioContentTypeFactory
 import com.margelo.nitro.audiobrowser.AndroidPlayerWakeMode
+import com.margelo.nitro.audiobrowser.ChannelMode
 import com.margelo.nitro.audiobrowser.MediaRequestConfig
 import com.margelo.nitro.audiobrowser.Track
 import java.io.IOException
@@ -54,6 +56,7 @@ internal fun buildPlayerEngine(
   options: PlayerSetupOptions,
   cache: SimpleCache?,
   channelMixer: AudioProcessor,
+  channelMode: ChannelMode,
   onLoadFailure: (exception: IOException, inPlace: Boolean) -> Unit,
   isCurrent: (MediaItem) -> Boolean,
   resolveMediaConfig: (url: String, track: Track) -> MediaRequestConfig?,
@@ -109,7 +112,7 @@ internal fun buildPlayerEngine(
       .build()
 
   try {
-    configure(exoPlayer, options)
+    configure(exoPlayer, options, channelMode)
   } catch (e: Throwable) {
     exoPlayer.release()
     throw e
@@ -118,7 +121,7 @@ internal fun buildPlayerEngine(
   return PlayerEngine(loadControl, mediaFactory, exoPlayer)
 }
 
-private fun configure(exoPlayer: ExoPlayer, options: PlayerSetupOptions) {
+private fun configure(exoPlayer: ExoPlayer, options: PlayerSetupOptions, channelMode: ChannelMode) {
   exoPlayer.setAudioAttributes(
     AudioAttributes.Builder()
       .setUsage(C.USAGE_MEDIA)
@@ -127,21 +130,31 @@ private fun configure(exoPlayer: ExoPlayer, options: PlayerSetupOptions) {
     true, // handle audio focus
   )
 
-  options.audioOffload?.let {
-    val audioOffloadPreferences =
-      TrackSelectionParameters.AudioOffloadPreferences.Builder()
-        .setAudioOffloadMode(
-          TrackSelectionParameters.AudioOffloadPreferences.AUDIO_OFFLOAD_MODE_ENABLED
-        )
-        .setIsGaplessSupportRequired(it.gaplessSupportRequired)
-        .setIsSpeedChangeSupportRequired(it.rateChangeSupportRequired)
-        .build()
-    // Assigning the field directly throws IllegalAccessError on ART, and mutating the getter's
-    // snapshot never reaches the selector: go through the builder.
-    exoPlayer.trackSelectionParameters =
-      exoPlayer.trackSelectionParameters
-        .buildUpon()
-        .setAudioOffloadPreferences(audioOffloadPreferences)
-        .build()
-  }
+  applyOffloadPreferences(exoPlayer, offloadPreferences(options.audioOffload, channelMode))
+}
+
+/**
+ * The offload preferences for the setup's [setup] in [channelMode]. Offload skips the audio
+ * processors, so the mixer would never run: offload stays off unless set up and in stereo.
+ */
+internal fun offloadPreferences(
+  setup: AudioOffloadOptions?,
+  channelMode: ChannelMode,
+): AudioOffloadPreferences =
+  if (setup == null || channelMode != ChannelMode.STEREO) AudioOffloadPreferences.DEFAULT
+  else
+    AudioOffloadPreferences.Builder()
+      .setAudioOffloadMode(AudioOffloadPreferences.AUDIO_OFFLOAD_MODE_ENABLED)
+      .setIsGaplessSupportRequired(setup.gaplessSupportRequired)
+      .setIsSpeedChangeSupportRequired(setup.rateChangeSupportRequired)
+      .build()
+
+/** Writes [preferences] unless already set: every write makes ExoPlayer select the tracks again. */
+internal fun applyOffloadPreferences(exoPlayer: ExoPlayer, preferences: AudioOffloadPreferences) {
+  val current = exoPlayer.trackSelectionParameters
+  if (current.audioOffloadPreferences == preferences) return
+  // Assigning the field directly throws IllegalAccessError on ART, and mutating the getter's
+  // snapshot never reaches the selector: go through the builder.
+  exoPlayer.trackSelectionParameters =
+    current.buildUpon().setAudioOffloadPreferences(preferences).build()
 }

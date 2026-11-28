@@ -490,12 +490,19 @@ internal constructor(
    * The Channel Mode. A field of the Player rather than the engine, so it stays through track and
    * queue changes, stop, reset and engine rebuilds. It applies in the local engine's sink only: a
    * remote output plays the source unchanged, and the phone's engine applies it again on return.
+   * Offload skips the sink's processors, so a mode other than stereo turns it off; stereo brings
+   * back the setup's offload preferences.
    */
   var channelMode: ChannelMode = ChannelMode.STEREO
     set(value) {
       if (field == value) return
       field = value
       applyChannelMode()
+      // After the mixer, so it is ready when the renderer comes back in PCM. A build takes the
+      // mode itself, so only an engine already built needs it.
+      if (::engineOptions.isInitialized) {
+        applyOffloadPreferences(exoPlayer, offloadPreferences(engineOptions.audioOffload, value))
+      }
       callbacks?.onChannelModeChanged(value)
     }
 
@@ -739,6 +746,7 @@ internal constructor(
         setupOptions,
         cache,
         channelMixer,
+        channelMode,
         onLoadFailure = ::onLoadFailure,
         isCurrent = { it.mediaId == playingMediaId },
         resolveMediaConfig = { url, track -> browser?.getMediaRequestConfig(url, track) },
