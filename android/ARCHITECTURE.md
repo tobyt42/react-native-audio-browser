@@ -368,7 +368,12 @@ trust anchors, so they cannot weaken trust.
 ### Engine / Buffer / Retry
 
 - **PlayerEngineFactory.kt**: `buildPlayerEngine(...)` pure-constructs one engine generation —
-  `DynamicLoadControl`, `MediaFactory`, and the configured `ExoPlayer` — returned as a `PlayerEngine`.
+  `DynamicLoadControl`, `MediaFactory`, and the configured `ExoPlayer`, whose audio sink carries the
+  Player's channel mixer at the head of the default processor chain — returned as a `PlayerEngine`.
+- **ChannelModeAudioProcessor.kt**: The Channel Mode's mixer (`ChannelMixer`), a Media3 audio
+  processor in the local sink. `Player` builds one per engine and writes its `channelMode` to it, so a
+  Remote Output never hears it and the phone applies it again on return. Active in every mode with the
+  format unchanged, so a change applies at the next buffer.
 - **DynamicLoadControl.kt**: Custom `LoadControl` with thread-safe, runtime-configurable buffer
   thresholds; defines the `BufferConfig` data class.
 - **AutomaticBufferManager.kt**: Adaptive buffer management — monitors rebuffers, computes drain rate,

@@ -6,6 +6,7 @@ import com.audiobrowser.model.PlayerSetupOptions
 import com.margelo.nitro.audiobrowser.ChannelMode
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotSame
 import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -18,7 +19,13 @@ import org.robolectric.Shadows.shadowOf
 /** The Player owns the Channel Mode: what it reports, what it emits, and what keeps it. */
 @RunWith(RobolectricTestRunner::class)
 class PlayerChannelModeTest {
-  private val player = Player(RuntimeEnvironment.getApplication())
+  /** Every mixer the Player built, one per engine: the last is the live one. */
+  private val mixers = mutableListOf<FakeChannelMixer>()
+  private val player =
+    Player(RuntimeEnvironment.getApplication()) { FakeChannelMixer().also { mixers.add(it) } }
+  private val mixer: FakeChannelMixer
+    get() = mixers.last()
+
   private val callbacks = mock(Callbacks::class.java)
   private val a = TestFixtures.track(title = "a", src = "https://s/a.mp3")
   private val b = TestFixtures.track(title = "b", src = "https://s/b.mp3")
@@ -74,5 +81,37 @@ class PlayerChannelModeTest {
 
     assertEquals(ChannelMode.RIGHT, player.channelMode)
     assertEquals(listOf(ChannelMode.RIGHT), emitted())
+  }
+
+  @Test
+  fun `each mode reaches the local engine's mixer`() {
+    for (mode in listOf(ChannelMode.LEFT, ChannelMode.RIGHT, ChannelMode.STEREO)) {
+      player.channelMode = mode
+      assertEquals(mode, mixer.mode)
+    }
+  }
+
+  @Test
+  fun `a rebuilt engine's mixer gets the mode`() {
+    player.channelMode = ChannelMode.LEFT
+    val before = mixer
+
+    player.setup(PlayerSetupOptions(maxBuffer = 120_000.0))
+
+    assertNotSame(before, mixer)
+    assertEquals(ChannelMode.LEFT, mixer.mode)
+  }
+
+  @Test
+  fun `the mixer keeps the mode through track and queue changes and stop`() {
+    player.channelMode = ChannelMode.LEFT
+
+    player.setQueue(arrayOf(a, b))
+    player.next()
+    player.setQueue(arrayOf(b))
+    player.stop()
+    shadowOf(player.context.mainLooper).idle()
+
+    assertEquals(ChannelMode.LEFT, mixer.mode)
   }
 }

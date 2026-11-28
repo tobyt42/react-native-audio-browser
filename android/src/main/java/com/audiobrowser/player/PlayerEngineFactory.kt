@@ -5,9 +5,12 @@ import androidx.media3.common.AudioAttributes
 import androidx.media3.common.C
 import androidx.media3.common.MediaItem
 import androidx.media3.common.TrackSelectionParameters
+import androidx.media3.common.audio.AudioProcessor
 import androidx.media3.datasource.cache.SimpleCache
 import androidx.media3.exoplayer.DefaultRenderersFactory
 import androidx.media3.exoplayer.ExoPlayer
+import androidx.media3.exoplayer.audio.AudioSink
+import androidx.media3.exoplayer.audio.DefaultAudioSink
 import androidx.media3.exoplayer.upstream.DefaultBandwidthMeter
 import com.audiobrowser.model.PlayerSetupOptions
 import com.audiobrowser.util.AndroidAudioContentTypeFactory
@@ -50,11 +53,26 @@ internal fun buildPlayerEngine(
   context: Context,
   options: PlayerSetupOptions,
   cache: SimpleCache?,
+  channelMixer: AudioProcessor,
   onLoadFailure: (exception: IOException, inPlace: Boolean) -> Unit,
   isCurrent: (MediaItem) -> Boolean,
   resolveMediaConfig: (url: String, track: Track) -> MediaRequestConfig?,
 ): PlayerEngine {
-  val renderer = DefaultRenderersFactory(context)
+  val renderer =
+    object : DefaultRenderersFactory(context) {
+      // The default sink, with the mixer at the head of the default chain: skip silence and speed
+      // still follow it. Float output stays off, as the chain is skipped for float.
+      override fun buildAudioSink(
+        context: Context,
+        enableFloatOutput: Boolean,
+        enableAudioOutputPlaybackParams: Boolean,
+      ): AudioSink =
+        DefaultAudioSink.Builder(context)
+          .setEnableFloatOutput(enableFloatOutput)
+          .setEnableAudioOutputPlaybackParameters(enableAudioOutputPlaybackParams)
+          .setAudioProcessors(arrayOf(channelMixer))
+          .build()
+    }
   renderer.setExtensionRendererMode(DefaultRenderersFactory.EXTENSION_RENDERER_MODE_PREFER)
 
   val bandwidthMeter = DefaultBandwidthMeter.Builder(context).build()

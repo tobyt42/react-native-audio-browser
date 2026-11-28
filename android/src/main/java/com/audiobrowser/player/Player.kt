@@ -126,8 +126,14 @@ internal constructor(
   sonosRemote: (Context, CoroutineScope) -> RemotePlayback,
   private val browserRegistrationTimeout: Duration = 10.seconds,
   remoteResolveContext: CoroutineContext = Dispatchers.IO,
+  private val createChannelMixer: () -> ChannelMixer = ::ChannelModeAudioProcessor,
 ) {
   constructor(context: Context) : this(context, ::createCastRemote, ::SonosRemote)
+
+  internal constructor(
+    context: Context,
+    createChannelMixer: () -> ChannelMixer,
+  ) : this(context, ::createCastRemote, ::SonosRemote, createChannelMixer = createChannelMixer)
 
   internal constructor(
     context: Context,
@@ -482,15 +488,28 @@ internal constructor(
 
   /**
    * The Channel Mode. A field of the Player rather than the engine, so it stays through track and
-   * queue changes, stop, reset and engine rebuilds. Stored and reported only: nothing applies it to
-   * the audio yet.
+   * queue changes, stop, reset and engine rebuilds. It applies in the local engine's sink only: a
+   * remote output plays the source unchanged, and the phone's engine applies it again on return.
    */
   var channelMode: ChannelMode = ChannelMode.STEREO
     set(value) {
       if (field == value) return
       field = value
+      applyChannelMode()
       callbacks?.onChannelModeChanged(value)
     }
+
+  /**
+   * The local engine's mixer; a new one with each engine, as a sink's processors are not shared.
+   */
+  private lateinit var channelMixer: ChannelMixer
+
+  /**
+   * Hands [channelMode] to the local engine. Not gated on [localEngine]: a remote never hears it.
+   */
+  private fun applyChannelMode() {
+    if (::channelMixer.isInitialized) channelMixer.mode = channelMode
+  }
 
   var playbackSpeed: Float
     get() = sessionPlayer.playbackParameters.speed
@@ -712,11 +731,14 @@ internal constructor(
       cache = null
     }
 
+    channelMixer = createChannelMixer()
+    applyChannelMode()
     val engine =
       buildPlayerEngine(
         context,
         setupOptions,
         cache,
+        channelMixer,
         onLoadFailure = ::onLoadFailure,
         isCurrent = { it.mediaId == playingMediaId },
         resolveMediaConfig = { url, track -> browser?.getMediaRequestConfig(url, track) },
