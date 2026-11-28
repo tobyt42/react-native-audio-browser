@@ -20,6 +20,8 @@ import type {
   RemotePlaySearchEvent,
   RemoteSeekEvent,
   RemoteSkipEvent,
+  LoopRange,
+  LoopRangeChangedEvent,
   SleepTimer,
   SleepTimerChangedEvent,
   FavoriteChangedEvent,
@@ -194,6 +196,7 @@ export class NativeAudioBrowser
   onPlaybackQueueChanged: (queue: Track[]) => void = () => {}
   onPlaybackRepeatModeChanged: (data: RepeatModeChangedEvent) => void = () => {}
   onPlaybackShuffleModeChanged: (enabled: boolean) => void = () => {}
+  onLoopRangeChanged: (event: LoopRangeChangedEvent) => void = () => {}
   onSleepTimerChanged: (data: SleepTimerChangedEvent) => void = () => {}
   onPlaybackChanged: (data: Playback) => void = () => {}
   onRemoteJumpBackward: (event: RemoteJumpBackwardEvent) => void = () => {}
@@ -1040,6 +1043,18 @@ export class NativeAudioBrowser
       return this.state.error
     }
     return undefined
+  }
+
+  setLoopRange(_range: LoopRange): void {
+    throw new Error('Loop Range not implemented')
+  }
+
+  getLoopRange(): LoopRange | undefined {
+    throw new Error('Loop Range not implemented')
+  }
+
+  clearLoopRange(): boolean {
+    throw new Error('Loop Range not implemented')
   }
 
   getSleepTimer(): SleepTimer {
