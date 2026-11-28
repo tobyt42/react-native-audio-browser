@@ -20,7 +20,6 @@ import type {
   RemotePlaySearchEvent,
   RemoteSeekEvent,
   RemoteSkipEvent,
-  LoopRange,
   LoopRangeChangedEvent,
   SleepTimer,
   SleepTimerChangedEvent,
@@ -1043,18 +1042,6 @@ export class NativeAudioBrowser
       return this.state.error
     }
     return undefined
-  }
-
-  setLoopRange(_range: LoopRange): void {
-    throw new Error('Loop Range not implemented')
-  }
-
-  getLoopRange(): LoopRange | undefined {
-    throw new Error('Loop Range not implemented')
-  }
-
-  clearLoopRange(): boolean {
-    throw new Error('Loop Range not implemented')
   }
 
   getSleepTimer(): SleepTimer {
