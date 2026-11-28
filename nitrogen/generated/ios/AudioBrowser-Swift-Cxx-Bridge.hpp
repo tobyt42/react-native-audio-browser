@@ -218,6 +218,8 @@ namespace margelo::nitro::audiobrowser { struct TrackStyle; }
 namespace margelo::nitro::audiobrowser { struct Track; }
 // Forward declaration of `TransformableRequestConfig` to properly resolve imports.
 namespace margelo::nitro::audiobrowser { struct TransformableRequestConfig; }
+// Forward declaration of `WebSetupOptions` to properly resolve imports.
+namespace margelo::nitro::audiobrowser { struct WebSetupOptions; }
 
 // Forward declarations of Swift defined types
 // Forward declaration of `HybridAudioBrowserSpec_cxx` to properly resolve imports.
@@ -329,6 +331,7 @@ namespace AudioBrowser { class HybridAudioBrowserSpec_cxx; }
 #include "TrackRequest.hpp"
 #include "TrackStyle.hpp"
 #include "TransformableRequestConfig.hpp"
+#include "WebSetupOptions.hpp"
 #include <NitroModules/Null.hpp>
 #include <NitroModules/Promise.hpp>
 #include <NitroModules/PromiseHolder.hpp>
@@ -2462,6 +2465,21 @@ namespace margelo::nitro::audiobrowser::bridge::swift {
     return optional.has_value();
   }
   inline NativeIOSSetupOptions get_std__optional_NativeIOSSetupOptions_(const std::optional<NativeIOSSetupOptions>& optional) noexcept {
+    return optional.value();
+  }
+  
+  // pragma MARK: std::optional<WebSetupOptions>
+  /**
+   * Specialized version of `std::optional<WebSetupOptions>`.
+   */
+  using std__optional_WebSetupOptions_ = std::optional<WebSetupOptions>;
+  inline std::optional<WebSetupOptions> create_std__optional_WebSetupOptions_(const WebSetupOptions& value) noexcept {
+    return std::optional<WebSetupOptions>(value);
+  }
+  inline bool has_value_std__optional_WebSetupOptions_(const std::optional<WebSetupOptions>& optional) noexcept {
+    return optional.has_value();
+  }
+  inline WebSetupOptions get_std__optional_WebSetupOptions_(const std::optional<WebSetupOptions>& optional) noexcept {
     return optional.value();
   }
   

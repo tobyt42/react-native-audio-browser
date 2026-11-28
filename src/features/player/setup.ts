@@ -434,6 +434,23 @@ export interface AndroidSetupOptions extends AndroidUpdateOptions {
   wakeMode?: AndroidPlayerWakeMode
 }
 
+/** Web setup options. Setup-only: a later `setupPlayer` does not change them. */
+export interface WebSetupOptions {
+  /**
+   * Route the audio element through a Web Audio graph, which Channel Mode
+   * needs on web. Without it,
+   * `setChannelMode` only stores and reports the mode.
+   *
+   * When on, the element requests every source with CORS
+   * (`crossOrigin = "anonymous"`), even in `'stereo'`. A source whose server
+   * does not send `Access-Control-Allow-Origin` then fails to load, so turn it
+   * on only when every source, including radio streams, sends CORS headers.
+   *
+   * @default false
+   */
+  audioProcessing?: boolean
+}
+
 /** iOS setup options: the audio-session fields plus the iOS runtime options. */
 export interface IOSSetupOptions extends IOSUpdateOptions {
   /**
@@ -532,6 +549,8 @@ export interface NativeSetupPlayerOptions extends Pick<
   android?: NativeAndroidSetupOptions
   /** iOS-specific configuration options for setup */
   ios?: NativeIOSSetupOptions
+  /** Web-specific configuration options for setup. Native ignores them. */
+  web?: WebSetupOptions
 
   /**
    * Player options to apply atomically with setup. They're stored before the player is
@@ -678,6 +697,8 @@ export type SetupPlayerOptions = Pick<
   android?: AndroidSetupOptions
   /** iOS-specific options: audio session and runtime, merged. */
   ios?: IOSSetupOptions
+  /** Web-specific options. Android and iOS ignore them. */
+  web?: WebSetupOptions
   /**
    * Controls what the player renders on the now-playing surface (lock screen / notification /
    * Control Center / CarPlay / Android Auto).
@@ -815,6 +836,7 @@ export async function setupPlayer(
     progressUpdateEventInterval,
     android = {},
     ios = {},
+    web = {},
     ...nativeSetup
   } = options
 
@@ -862,6 +884,7 @@ export async function setupPlayer(
     ...nativeSetup,
     ...nonEmpty('android', definedFields(androidSetup)),
     ...nonEmpty('ios', definedFields(iosSetup)),
+    ...nonEmpty('web', definedFields(web)),
     ...resolveNowPlaying(nowPlaying),
     ...nonEmpty('options', updates)
   })

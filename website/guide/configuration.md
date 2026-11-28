@@ -50,6 +50,8 @@ both platforms. The setup-only fields behave differently on each:
   is cleared, and a setup-only field you leave out (`ios.category`,
   `ios.buffer`, `retry`, …) goes back to its default, so pass the full `ios` and
   `retry` set each time.
+- **Web** keeps the `web` options of the first call. A later call does not
+  change them.
 
 ## `updateOptions`
 
@@ -86,6 +88,7 @@ resets any setup-only field you omit, see [`setupPlayer`](#setupplayer)).
 | `playWhenReady`, `repeatMode` (initial values)                                                               |       ✓       |        —        |
 | `retry`, `keepSessionAliveOnError`, `remoteOutputs`                                                          |       ✓       |        —        |
 | `android` / `ios` audio engine & session (`audioContentType`, `wakeMode`, `category`, …)                     |       ✓       |        —        |
+| `web.audioProcessing`                                                                                        |       ✓       |        —        |
 
 `remoteOutputs` (Android) turns on the outputs of the system Output Switcher
 beyond the phone's own: `{}` lists media route providers' speakers, and
@@ -178,6 +181,12 @@ It's **setup-only** (a function can't cross `updateOptions`). See
 | `categoryOptions`                 | `[]`                   | Audio session category options (setup-only).                                                                                                                                       |
 | `categoryPolicy`                  | `'default'`            | Audio session route-sharing policy (setup-only).                                                                                                                                   |
 | `buffer`                          | `0`                    | Preferred forward buffer in milliseconds; `0` lets AVPlayer choose (setup-only).                                                                                                   |
+
+## Web options (`web`)
+
+| Option            | Default | What                                                                                                                                                                                                            |
+| ----------------- | ------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `audioProcessing` | `false` | Route playback through a Web Audio graph, which [Channel Mode](/guide/channel-mode#web) needs. Every source must then send CORS headers, even in `'stereo'`, or it fails to load (setup-only, first call only). |
 
 ## Reading the current options
 
