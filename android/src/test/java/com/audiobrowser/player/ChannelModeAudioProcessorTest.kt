@@ -51,14 +51,26 @@ class ChannelModeAudioProcessorTest {
   }
 
   @Test
-  fun `a source with more than two channels uses its first two and keeps the rest`() {
+  fun `a source with more than two channels plays only the chosen one of its first two`() {
     val quad = AudioFormat(44_100, 4, C.ENCODING_PCM_16BIT)
     val frames = shortArrayOf(1, 2, 3, 4, 5, 6, 7, 8)
 
     assertEquals(
-      listOf<Short>(2, 2, 3, 4, 6, 6, 7, 8),
+      listOf<Short>(2, 2, 0, 0, 6, 6, 0, 0),
       process(configured(ChannelMode.RIGHT, quad), frames).toList(),
     )
+    assertEquals(
+      listOf<Short>(1, 1, 0, 0, 5, 5, 0, 0),
+      process(configured(ChannelMode.LEFT, quad), frames).toList(),
+    )
+  }
+
+  @Test
+  fun `stereo plays a source with more than two channels unchanged`() {
+    val quad = AudioFormat(44_100, 4, C.ENCODING_PCM_16BIT)
+    val frames = shortArrayOf(1, 2, 3, 4, 5, 6, 7, 8)
+
+    assertEquals(frames.toList(), process(configured(ChannelMode.STEREO, quad), frames).toList())
   }
 
   @Test

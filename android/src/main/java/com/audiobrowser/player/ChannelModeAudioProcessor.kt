@@ -20,8 +20,10 @@ internal interface ChannelMixer : AudioProcessor {
 }
 
 /**
- * Mixes the first two channels of 16-bit PCM by [mode]: `LEFT` plays channel 0 in both, `RIGHT`
- * channel 1 in both, `STEREO` copies.
+ * Mixes 16-bit PCM by [mode]: `LEFT` plays channel 0 in the first two channels, `RIGHT` channel 1,
+ * and both silence any further channel, so only the chosen one of the first two is heard. `STEREO`
+ * copies. 16-bit is the only encoding that reaches it: the sink converts every other linear PCM
+ * encoding to 16-bit ahead of the app's processors (see [channelModeAudioSink]).
  */
 @OptIn(UnstableApi::class)
 internal class ChannelModeAudioProcessor : BaseAudioProcessor(), ChannelMixer {
@@ -45,13 +47,16 @@ internal class ChannelModeAudioProcessor : BaseAudioProcessor(), ChannelMixer {
     while (inputBuffer.remaining() >= frameSize) {
       val left = inputBuffer.short
       val right = inputBuffer.short
+      val further = frameSize / BYTES_PER_SAMPLE - 2
       when (mode) {
         ChannelMode.LEFT -> output.putShort(left).putShort(left)
         ChannelMode.RIGHT -> output.putShort(right).putShort(right)
         ChannelMode.STEREO -> output.putShort(left).putShort(right)
       }
-      // Channels past the first two play unchanged.
-      repeat(frameSize / BYTES_PER_SAMPLE - 2) { output.putShort(inputBuffer.short) }
+      repeat(further) {
+        val sample = inputBuffer.short
+        output.putShort(if (mode == ChannelMode.STEREO) sample else 0)
+      }
     }
     output.flip()
   }
