@@ -193,7 +193,8 @@ final class Player {
   }
 
   /// The Channel Mode. Held here, not on the engine, so it stays through track and queue changes,
-  /// stop and clear; the engine applies it to the audio (ADR 0016).
+  /// stop and clear. The engine gets it at init and on each change, and applies it to every item
+  /// that loads and to the current one (ADR 0016).
   var channelMode: ChannelMode = .stereo {
     didSet {
       guard channelMode != oldValue else { return }
@@ -270,6 +271,8 @@ final class Player {
   /// - Parameters:
   ///   - persistenceDefaults: Where the resume snapshot is kept.
   ///   - persistenceSaveInterval: How often the snapshot is saved while the play intent is active.
+  ///   - channelMode: The Channel Mode to start in, handed to the engine without an event: the
+  ///     bridge's, which outlives each Player.
   init(
     engine: any PlayerEngine,
     audioSession: any AudioSessionControlling,
@@ -278,8 +281,11 @@ final class Player {
     sleepTimerScheduler: any SleepTimerScheduling = MainQueueSleepTimerScheduler(),
     persistenceDefaults: UserDefaults = PlaybackPersistence.standardDefaults,
     persistenceSaveInterval: Duration = .seconds(5),
+    channelMode: ChannelMode = .stereo,
   ) {
     self.engine = engine
+    self.channelMode = channelMode
+    engine.setChannelMode(channelMode)
     self.audioSession = audioSession
     self.callbacks = callbacks
     self.retry = retry
@@ -969,7 +975,7 @@ final class Player {
     if loadingOnPlay, !toPlay { return parkForReloadOnPlay() }
     connectionItemPrepared = false
     retry.connectionStarted()
-    engine.resolveAndLoad(src: src, track: track, shortStartBuffer: shortStartBuffer, channelMode: channelMode)
+    engine.resolveAndLoad(src: src, track: track, shortStartBuffer: shortStartBuffer)
   }
 
   /// The caller's retry: reloads now, resuming where it was, in place of any retry pending. A parked

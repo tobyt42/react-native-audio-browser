@@ -84,11 +84,26 @@ struct PlayerChannelModeTests {
     player.channelMode = .left
     player.channelMode = .right
 
-    #expect(engine.channelModeCalls == [.left, .right])
+    // The first is the starting mode, handed over at init.
+    #expect(engine.channelModeCalls == [.stereo, .left, .right])
   }
 
   @Test @MainActor
-  func everyLoadCarriesTheCurrentMode() throws {
+  func aPlayerMadeWithAModeHandsItToTheEngineWithoutAnEvent() throws {
+    let engine = MockPlayerEngine()
+    let player = makePlayer(engine: engine, channelMode: .right)
+    let callbacks = MockPlayerCallbacks()
+    player.callbacks = callbacks
+
+    try player.setQueue([a])
+
+    #expect(player.channelMode == .right)
+    #expect(engine.loadChannelModes == [.right])
+    #expect(callbacks.channelModeChanges.isEmpty)
+  }
+
+  @Test @MainActor
+  func everyLoadPlaysTheCurrentMode() throws {
     let engine = MockPlayerEngine()
     let (player, _) = makeSubject(engine: engine)
     player.channelMode = .left

@@ -5,28 +5,15 @@ import os
 /// The Channel Mode the engine's taps play. The engine writes it on the main actor; each tap reads
 /// it on the audio thread, so a change reaches the current item at its next render (ADR 0016).
 final class ChannelModeSwitch: @unchecked Sendable {
-  private let lock = OSAllocatedUnfairLock(initialState: ChannelModeTap.Code.stereo)
+  private let lock = OSAllocatedUnfairLock(initialState: ChannelMode.stereo)
 
   var mode: ChannelMode {
-    get {
-      switch lock.withLock({ $0 }) {
-      case ChannelModeTap.Code.left: .left
-      case ChannelModeTap.Code.right: .right
-      default: .stereo
-      }
-    }
-    set {
-      let code = switch newValue {
-      case .stereo: ChannelModeTap.Code.stereo
-      case .left: ChannelModeTap.Code.left
-      case .right: ChannelModeTap.Code.right
-      }
-      lock.withLock { $0 = code }
-    }
+    get { lock.withLock { $0 } }
+    set { lock.withLock { $0 = newValue } }
   }
 
   /// For the audio thread: never blocks. Nil while the main actor holds the lock.
-  fileprivate func readIfAvailable() -> Int32? {
+  fileprivate func readIfAvailable() -> ChannelMode? {
     lock.withLockIfAvailable { $0 }
   }
 }
@@ -35,12 +22,6 @@ final class ChannelModeSwitch: @unchecked Sendable {
 /// it carries out the mode on the first two channels of Float32 non-interleaved audio, and passes
 /// any other format through unchanged.
 enum ChannelModeTap {
-  enum Code {
-    static let stereo: Int32 = 0
-    static let left: Int32 = 1
-    static let right: Int32 = 2
-  }
-
   /// An audio mix whose tap plays `modeSwitch` on `track`. Each item needs its own: a tap cannot be
   /// shared between items. Nil when the tap cannot be created.
   static func audioMix(for track: AVAssetTrack, modeSwitch: ChannelModeSwitch) -> AVAudioMix? {
@@ -57,7 +38,7 @@ enum ChannelModeTap {
   private final class Context {
     let modeSwitch: ChannelModeSwitch
     /// The mode last read, played while the main actor holds the switch's lock.
-    var lastMode = Code.stereo
+    var lastMode = ChannelMode.stereo
     var canProcess = false
 
     init(_ modeSwitch: ChannelModeSwitch) {
@@ -110,14 +91,14 @@ enum ChannelModeTap {
   /// first channel over the second, `right` the second over the first, and both silence any further
   /// channel, so only the first two are heard. `stereo` and a single buffer are left unchanged.
   /// Real-time safe: no allocation, no lock.
-  static func apply(_ mode: Int32, to buffers: UnsafeMutableAudioBufferListPointer, frames: Int) {
-    guard mode != Code.stereo, buffers.count >= 2,
+  static func apply(_ mode: ChannelMode, to buffers: UnsafeMutableAudioBufferListPointer, frames: Int) {
+    guard mode != .stereo, buffers.count >= 2,
           let left = buffers[0].mData?.assumingMemoryBound(to: Float.self),
           let right = buffers[1].mData?.assumingMemoryBound(to: Float.self)
     else { return }
     let floatSize = MemoryLayout<Float>.size
     let count = min(frames, Int(buffers[0].mDataByteSize) / floatSize, Int(buffers[1].mDataByteSize) / floatSize)
-    if mode == Code.left {
+    if mode == .left {
       right.update(from: left, count: count)
     } else {
       left.update(from: right, count: count)

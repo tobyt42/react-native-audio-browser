@@ -69,8 +69,7 @@ func clampedVolume(_ level: Double) -> Float? {
   /// outcome arrives as `itemPrepared`, `loadFailed`, `unplayable` or `invalidSource`.
   /// - Parameter shortStartBuffer: The item is ready once about 1 s is buffered, not the several
   ///   seconds AVPlayer otherwise waits for, then buffers as configured.
-  /// - Parameter channelMode: The Channel Mode the item plays, until `setChannelMode` changes it.
-  func resolveAndLoad(src: String, track: Track, shortStartBuffer: Bool, channelMode: ChannelMode)
+  func resolveAndLoad(src: String, track: Track, shortStartBuffer: Bool)
   func cancelLoading()
   /// Drops the asset and stops observing the item, leaving the item in place for the reload.
   func dropAsset()
@@ -94,7 +93,8 @@ func clampedVolume(_ level: Double) -> Float? {
   /// Stages `rate` for the next play; applies it now only when `playing`, since a nonzero
   /// AVPlayer rate starts playback.
   func setRate(_ rate: Float, playing: Bool)
-  /// Plays `mode` from now on: on the current item and on every item already prepared.
+  /// Plays `mode` from now on: on the current item, on every item already prepared, and on every
+  /// item that loads after, until the next call.
   func setChannelMode(_ mode: ChannelMode)
   /// Seeks exactly, with no tolerance; `completion` gets false when the seek was interrupted.
   func seek(to seconds: Double, completion: @escaping @MainActor (Bool) -> Void)

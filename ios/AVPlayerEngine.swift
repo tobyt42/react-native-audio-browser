@@ -153,9 +153,8 @@ final class AVPlayerEngine: PlayerEngine {
 
   // MARK: - Loading
 
-  func resolveAndLoad(src: String, track: Track, shortStartBuffer: Bool, channelMode: ChannelMode) {
+  func resolveAndLoad(src: String, track: Track, shortStartBuffer: Bool) {
     icyCharset = track.icyCharset
-    channelModeSwitch.mode = channelMode
     mediaLoader.resolveAndLoad(src: src, track: track, shortStartBuffer: shortStartBuffer)
   }
 
