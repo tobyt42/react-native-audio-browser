@@ -192,6 +192,15 @@ final class Player {
     }
   }
 
+  /// The Channel Mode. Held here, not on the engine, so it stays through track and queue changes,
+  /// stop and clear; the engine is where it will be applied (ADR 0016). Stored and reported only.
+  var channelMode: ChannelMode = .stereo {
+    didSet {
+      guard channelMode != oldValue else { return }
+      callbacks?.playerDidChangeChannelMode(ChannelModeChangedEvent(mode: channelMode))
+    }
+  }
+
   private func pushSkipAvailability() {
     engine.updateSkipAvailability(canNext: queue.canNext, canPrevious: queue.canPrevious)
   }

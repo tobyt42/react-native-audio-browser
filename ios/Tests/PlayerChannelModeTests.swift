@@ -1,0 +1,77 @@
+@testable import AudioBrowserTestable
+import Foundation
+import Testing
+
+/// The Player owns the Channel Mode: what it reports, what it emits, and what keeps it.
+@Suite("Player - channel mode")
+struct PlayerChannelModeTests {
+  @MainActor
+  private func makeSubject() -> (Player, MockPlayerCallbacks) {
+    let player = makePlayer()
+    let callbacks = MockPlayerCallbacks()
+    player.callbacks = callbacks
+    return (player, callbacks)
+  }
+
+  private let a = Track(id: "a", src: "https://example.com/a.mp3", title: "A")
+  private let b = Track(id: "b", src: "https://example.com/b.mp3", title: "B")
+
+  @Test @MainActor
+  func startsInStereo() {
+    let (player, _) = makeSubject()
+    #expect(player.channelMode == .stereo)
+  }
+
+  @Test @MainActor
+  func reportsAndEmitsEachModeItIsSetTo() {
+    let (player, callbacks) = makeSubject()
+
+    player.channelMode = .left
+    #expect(player.channelMode == .left)
+    player.channelMode = .right
+    player.channelMode = .stereo
+
+    #expect(callbacks.channelModeChanges.map(\.mode) == [.left, .right, .stereo])
+  }
+
+  @Test @MainActor
+  func doesNotEmitWhenTheModeDoesNotChange() {
+    let (player, callbacks) = makeSubject()
+
+    player.channelMode = .stereo
+    player.channelMode = .left
+    player.channelMode = .left
+
+    #expect(callbacks.channelModeChanges.map(\.mode) == [.left])
+  }
+
+  @Test @MainActor
+  func keepsTheModeThroughTrackAndQueueChangesStopAndReset() throws {
+    let (player, callbacks) = makeSubject()
+    player.channelMode = .right
+
+    try player.setQueue([a, b])
+    player.next()
+    try player.setQueue([b])
+    player.stop()
+    player.clear()
+
+    #expect(player.channelMode == .right)
+    #expect(callbacks.channelModeChanges.map(\.mode) == [.right])
+  }
+
+  @Test @MainActor
+  func restoreLeavesTheModeAlone() throws {
+    let (player, callbacks) = makeSubject()
+    player.channelMode = .left
+    let snapshot = PersistedPlaybackState(
+      track: JsonTrack(from: a), positionMs: nil, repeatMode: "off", shuffleEnabled: false, playbackSpeed: 1,
+      queueIndex: nil,
+    )
+
+    player.restore(snapshot, queue: nil, playWhenReady: false)
+
+    #expect(player.channelMode == .left)
+    #expect(callbacks.channelModeChanges.map(\.mode) == [.left])
+  }
+}

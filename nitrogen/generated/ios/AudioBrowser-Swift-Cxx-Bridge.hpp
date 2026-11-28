@@ -42,6 +42,10 @@ namespace margelo::nitro::audiobrowser { enum class CarPlayPlayingIndicatorLocat
 namespace margelo::nitro::audiobrowser { enum class CarPlaySiriListButtonPosition; }
 // Forward declaration of `CardImage` to properly resolve imports.
 namespace margelo::nitro::audiobrowser { enum class CardImage; }
+// Forward declaration of `ChannelModeChangedEvent` to properly resolve imports.
+namespace margelo::nitro::audiobrowser { struct ChannelModeChangedEvent; }
+// Forward declaration of `ChannelMode` to properly resolve imports.
+namespace margelo::nitro::audiobrowser { enum class ChannelMode; }
 // Forward declaration of `ChapterMetadata` to properly resolve imports.
 namespace margelo::nitro::audiobrowser { struct ChapterMetadata; }
 // Forward declaration of `EqualizerSettings` to properly resolve imports.
@@ -237,6 +241,8 @@ namespace AudioBrowser { class HybridAudioBrowserSpec_cxx; }
 #include "CarPlayPlayingIndicatorLocation.hpp"
 #include "CarPlaySiriListButtonPosition.hpp"
 #include "CardImage.hpp"
+#include "ChannelMode.hpp"
+#include "ChannelModeChangedEvent.hpp"
 #include "ChapterMetadata.hpp"
 #include "EqualizerSettings.hpp"
 #include "FailedRequestCount.hpp"
@@ -3210,6 +3216,28 @@ namespace margelo::nitro::audiobrowser::bridge::swift {
     return Func_void_std__optional_std__variant_nitro__NullType__SleepTimerTime__SleepTimerEndOfTrack___Wrapper(std::move(value));
   }
   
+  // pragma MARK: std::function<void(const ChannelModeChangedEvent& /* data */)>
+  /**
+   * Specialized version of `std::function<void(const ChannelModeChangedEvent&)>`.
+   */
+  using Func_void_ChannelModeChangedEvent = std::function<void(const ChannelModeChangedEvent& /* data */)>;
+  /**
+   * Wrapper class for a `std::function<void(const ChannelModeChangedEvent& / * data * /)>`, this can be used from Swift.
+   */
+  class Func_void_ChannelModeChangedEvent_Wrapper final {
+  public:
+    explicit Func_void_ChannelModeChangedEvent_Wrapper(std::function<void(const ChannelModeChangedEvent& /* data */)>&& func): _function(std::make_unique<std::function<void(const ChannelModeChangedEvent& /* data */)>>(std::move(func))) {}
+    inline void call(ChannelModeChangedEvent data) const noexcept {
+      _function->operator()(data);
+    }
+  private:
+    std::unique_ptr<std::function<void(const ChannelModeChangedEvent& /* data */)>> _function;
+  } SWIFT_NONCOPYABLE;
+  Func_void_ChannelModeChangedEvent create_Func_void_ChannelModeChangedEvent(void* NON_NULL swiftClosureWrapper) noexcept;
+  inline Func_void_ChannelModeChangedEvent_Wrapper wrap_Func_void_ChannelModeChangedEvent(Func_void_ChannelModeChangedEvent value) noexcept {
+    return Func_void_ChannelModeChangedEvent_Wrapper(std::move(value));
+  }
+  
   // pragma MARK: std::function<void(const Playback& /* data */)>
   /**
    * Specialized version of `std::function<void(const Playback&)>`.
@@ -3775,6 +3803,15 @@ namespace margelo::nitro::audiobrowser::bridge::swift {
   }
   inline Result_double_ create_Result_double_(const std::exception_ptr& error) noexcept {
     return Result<double>::withError(error);
+  }
+  
+  // pragma MARK: Result<ChannelMode>
+  using Result_ChannelMode_ = Result<ChannelMode>;
+  inline Result_ChannelMode_ create_Result_ChannelMode_(ChannelMode value) noexcept {
+    return Result<ChannelMode>::withValue(std::move(value));
+  }
+  inline Result_ChannelMode_ create_Result_ChannelMode_(const std::exception_ptr& error) noexcept {
+    return Result<ChannelMode>::withError(error);
   }
   
   // pragma MARK: Result<Progress>

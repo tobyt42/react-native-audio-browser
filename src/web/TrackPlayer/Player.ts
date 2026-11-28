@@ -1,5 +1,6 @@
 import type shaka from 'shaka-player/dist/shaka-player.compiled'
 import type {
+  ChannelMode,
   Progress,
   NativeSetupPlayerOptions,
   Playback,
@@ -91,6 +92,12 @@ export class Player {
    * manifest, its segments and any key requests all carry them.
    */
   protected mediaHeaders?: Record<string, string>
+  /**
+   * The Channel Mode. Owned here, beside the element, and kept through track
+   * and queue changes, stop and reset. Stored and reported only: nothing
+   * applies it to the audio yet.
+   */
+  protected _channelMode: ChannelMode = 'stereo'
 
   // current getter/setter
   public get current(): Track | undefined {
@@ -656,6 +663,14 @@ export class Player {
   public getVolume(): number {
     const element = this.requireElement()
     return element.volume
+  }
+
+  public setChannelMode(mode: ChannelMode): void {
+    this._channelMode = mode
+  }
+
+  public getChannelMode(): ChannelMode {
+    return this._channelMode
   }
 
   public getProgress(): Progress {

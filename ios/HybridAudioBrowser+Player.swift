@@ -79,6 +79,14 @@ public extension HybridAudioBrowser {
     onMainActor { Double(engine?.volume ?? 1.0) }
   }
 
+  func setChannelMode(mode: ChannelMode) throws {
+    onMainActor { player?.channelMode = mode }
+  }
+
+  func getChannelMode() throws -> ChannelMode {
+    onMainActor { player?.channelMode ?? .stereo }
+  }
+
   func setRate(rate: Double) throws {
     onMainActor { player?.rate = Float(rate) }
   }

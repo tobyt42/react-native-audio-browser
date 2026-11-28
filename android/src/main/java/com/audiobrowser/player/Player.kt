@@ -55,6 +55,7 @@ import com.audiobrowser.util.awaitOrTimeout
 import com.audiobrowser.util.isAutomotive
 import com.audiobrowser.util.withTimeoutAsFailure
 import com.margelo.nitro.audiobrowser.AppKilledPlaybackBehavior
+import com.margelo.nitro.audiobrowser.ChannelMode
 import com.margelo.nitro.audiobrowser.FailedRequestKind
 import com.margelo.nitro.audiobrowser.FavoriteChangedEvent
 import com.margelo.nitro.audiobrowser.GateEvent
@@ -477,6 +478,18 @@ internal constructor(
     get() = sessionPlayer.volume
     set(value) {
       sessionPlayer.volume = value
+    }
+
+  /**
+   * The Channel Mode. A field of the Player rather than the engine, so it stays through track and
+   * queue changes, stop, reset and engine rebuilds. Stored and reported only: nothing applies it to
+   * the audio yet.
+   */
+  var channelMode: ChannelMode = ChannelMode.STEREO
+    set(value) {
+      if (field == value) return
+      field = value
+      callbacks?.onChannelModeChanged(value)
     }
 
   var playbackSpeed: Float

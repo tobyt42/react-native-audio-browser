@@ -267,6 +267,7 @@ final class MockPlayerCallbacks: PlayerCallbacks {
   var queueAndTrackOrder: [String] = []
   var repeatModeChanges: [RepeatModeChangedEvent] = []
   var shuffleEnabledChanges: [Bool] = []
+  var channelModeChanges: [ChannelModeChangedEvent] = []
   var errorEvents: [PlaybackErrorEvent] = []
   var playbackIntervalFiredCount = 0
   var timedMetadata: [TimedMetadata] = []
@@ -320,6 +321,10 @@ final class MockPlayerCallbacks: PlayerCallbacks {
 
   func playerDidChangeShuffleEnabled(_ enabled: Bool) {
     shuffleEnabledChanges.append(enabled)
+  }
+
+  func playerDidChangeChannelMode(_ event: ChannelModeChangedEvent) {
+    channelModeChanges.append(event)
   }
 
   func playerDidError(_ event: PlaybackErrorEvent) {

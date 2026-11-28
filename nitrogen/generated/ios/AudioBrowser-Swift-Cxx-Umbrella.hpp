@@ -42,6 +42,10 @@ namespace margelo::nitro::audiobrowser { enum class CarPlayPlayingIndicatorLocat
 namespace margelo::nitro::audiobrowser { enum class CarPlaySiriListButtonPosition; }
 // Forward declaration of `CardImage` to properly resolve imports.
 namespace margelo::nitro::audiobrowser { enum class CardImage; }
+// Forward declaration of `ChannelModeChangedEvent` to properly resolve imports.
+namespace margelo::nitro::audiobrowser { struct ChannelModeChangedEvent; }
+// Forward declaration of `ChannelMode` to properly resolve imports.
+namespace margelo::nitro::audiobrowser { enum class ChannelMode; }
 // Forward declaration of `ChapterMetadata` to properly resolve imports.
 namespace margelo::nitro::audiobrowser { struct ChapterMetadata; }
 // Forward declaration of `EqualizerSettings` to properly resolve imports.
@@ -237,6 +241,8 @@ namespace margelo::nitro::audiobrowser { struct TransformableRequestConfig; }
 #include "CarPlayPlayingIndicatorLocation.hpp"
 #include "CarPlaySiriListButtonPosition.hpp"
 #include "CardImage.hpp"
+#include "ChannelMode.hpp"
+#include "ChannelModeChangedEvent.hpp"
 #include "ChapterMetadata.hpp"
 #include "EqualizerSettings.hpp"
 #include "FailedRequestCount.hpp"
