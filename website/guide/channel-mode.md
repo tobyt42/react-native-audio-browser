@@ -26,8 +26,8 @@ On web the mode applies only when the app opts in at setup. See [Web](#web).
 ::: warning HLS on iOS
 On iOS, an HLS source (`.m3u8`) ignores Channel Mode and always plays in
 stereo: AVPlayer does not let an app process HLS audio. The mode stays set
-and applies again when a progressive file (mp3, m4a) plays. Android and web
-apply it to HLS too.
+and applies again when a progressive file (mp3, m4a) plays. Android applies
+it to HLS too.
 :::
 
 ## Setting the mode
