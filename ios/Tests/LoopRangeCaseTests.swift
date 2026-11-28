@@ -6,10 +6,24 @@ private struct LoopRangeCase: Decodable {
   let name: String
   let platforms: [String]?
   let steps: [LoopRangeStep]
+  let track: TrackSetup?
+  let hasTrack: Bool
+  let durationKnown: Bool
+  struct TrackSetup: Decodable { let live: Bool? }
+  enum CodingKeys: String, CodingKey { case name, platforms, steps, track, durationKnown }
+  init(from decoder: Decoder) throws {
+    let c = try decoder.container(keyedBy: CodingKeys.self)
+    name = try c.decode(String.self, forKey: .name)
+    platforms = try c.decodeIfPresent([String].self, forKey: .platforms)
+    steps = try c.decode([LoopRangeStep].self, forKey: .steps)
+    track = try c.decodeIfPresent(TrackSetup.self, forKey: .track)
+    hasTrack = !c.contains(.track) || track != nil
+    durationKnown = try c.decodeIfPresent(Bool.self, forKey: .durationKnown) ?? true
+  }
 }
 
 private struct LoopRangeStep: Decodable {
-  enum Action: String, Decodable { case set, clear, seek, seekBy, remoteSeek, play, advance, advanceToLoop }
+  enum Action: String, Decodable { case set, clear, seek, seekBy, remoteSeek, play, advance, advanceToLoop, prepare }
   struct Range: Decodable {
     let start: Double
     let end: Double
@@ -24,11 +38,12 @@ private struct LoopRangeStep: Decodable {
     let positionAtMost: Double?
     let changes: Int?
     let cleared: Bool?
+    let error: String?
 
-    enum CodingKeys: String, CodingKey { case range, position, positionAtLeast, positionAtMost, changes, cleared }
+    enum CodingKeys: String, CodingKey { case range, position, positionAtLeast, positionAtMost, changes, cleared, error }
 
     init(from decoder: Decoder) throws {
-      try rejectUnknownKeys(decoder, allowed: ["range", "position", "positionAtLeast", "positionAtMost", "changes", "cleared"])
+      try rejectUnknownKeys(decoder, allowed: ["range", "position", "positionAtLeast", "positionAtMost", "changes", "cleared", "error"])
       let c = try decoder.container(keyedBy: CodingKeys.self)
       checksRange = c.contains(.range)
       range = try c.decodeIfPresent(Range.self, forKey: .range)
@@ -37,6 +52,7 @@ private struct LoopRangeStep: Decodable {
       positionAtMost = try c.decodeIfPresent(Double.self, forKey: .positionAtMost)
       changes = try c.decodeIfPresent(Int.self, forKey: .changes)
       cleared = try c.decodeIfPresent(Bool.self, forKey: .cleared)
+      error = try c.decodeIfPresent(String.self, forKey: .error)
     }
   }
 
@@ -95,42 +111,69 @@ struct LoopRangeCaseTests {
       let player = makePlayer(engine: engine)
       let callbacks = MockPlayerCallbacks()
       player.callbacks = callbacks
-      try player.setQueue([Track(id: "a", src: "https://example.com/a.mp3")], playWhenReady: false)
-      engine.duration = 30
+      if testCase.hasTrack {
+        try player.setQueue([Track(id: "a", src: "https://example.com/a.mp3", live: testCase.track?.live)], playWhenReady: false)
+      }
+      engine.duration = testCase.durationKnown ? 30 : 0
       engine.emit(.itemPrepared(likelyToKeepUp: true))
       for step in testCase.steps {
         var cleared: Bool?
-        switch step.action {
-        case .set: try player.setLoopRange(#require(step.range).value)
-        case .clear: cleared = player.clearLoopRange()
-        case .seek: try player.seek(to: #require(step.position))
-        case .seekBy: try player.seek(by: #require(step.offset))
-        case .remoteSeek:
-          // HybridAudioBrowser.remoteSeek uses this same Player entry point.
-          try player.seek(to: #require(step.position))
-        case .play:
-          player.play()
-          player.transition(.avPlayerPlaying)
-        case .advance, .advanceToLoop:
-          var remaining = try #require(step.seconds)
-          var crossings = 0
-          while remaining > 0, player.playWhenReady {
-            if let boundary = engine.playbackBoundary,
-               boundary.seconds > engine.currentTime,
-               boundary.seconds <= engine.currentTime + remaining
-            {
-              remaining -= boundary.seconds - engine.currentTime
-              engine.currentTime = boundary.seconds
-              engine.reachPlaybackBoundary()
-              crossings += 1
-              try #require(crossings < 1000, "Boundary must make progress")
-              if step.action == .advanceToLoop { break }
-            } else {
-              engine.currentTime += remaining
-              remaining = 0
+        var caughtError: Error?
+        do {
+          switch step.action {
+          case .set: try player.setLoopRange(#require(step.range).value)
+          case .clear: cleared = player.clearLoopRange()
+          case .seek: try player.seek(to: #require(step.position))
+          case .seekBy: try player.seek(by: #require(step.offset))
+          case .remoteSeek:
+            // HybridAudioBrowser.remoteSeek uses this same Player entry point.
+            try player.seek(to: #require(step.position))
+          case .play:
+            player.play()
+            player.transition(.avPlayerPlaying)
+          case .prepare:
+            engine.duration = 30
+            engine.emit(.durationChanged)
+          case .advance, .advanceToLoop:
+            var remaining = try #require(step.seconds)
+            var crossings = 0
+            var looped = false
+            while remaining > 0, player.playWhenReady {
+              if let boundary = engine.playbackBoundary,
+                 boundary.seconds > engine.currentTime,
+                 boundary.seconds <= engine.currentTime + remaining,
+                 engine.duration <= 0 || boundary.seconds <= engine.duration
+              {
+                remaining -= boundary.seconds - engine.currentTime
+                engine.currentTime = boundary.seconds
+                engine.reachPlaybackBoundary()
+                if engine.currentTime < boundary.seconds { looped = true }
+                if step.action == .advanceToLoop, looped { break }
+                crossings += 1
+                try #require(crossings < 1000, "Boundary must make progress")
+              } else if engine.duration > 0, engine.currentTime < engine.duration,
+                        engine.duration <= engine.currentTime + remaining
+              {
+                remaining -= engine.duration - engine.currentTime
+                engine.currentTime = engine.duration
+                engine.emit(.playedToEnd)
+                if engine.currentTime < engine.duration { looped = true }
+                if step.action == .advanceToLoop, looped { break }
+                if engine.currentTime >= engine.duration { remaining = 0 }
+                crossings += 1
+                try #require(crossings < 1000, "Track end must make progress")
+              } else {
+                engine.currentTime += remaining
+                remaining = 0
+              }
             }
+            if step.action == .advanceToLoop { #expect(looped) }
           }
-          if step.action == .advanceToLoop { #expect(crossings > 0) }
+        } catch { caughtError = error }
+        if let expectedError = step.expect?.error {
+          #expect(caughtError?.localizedDescription.contains(expectedError) == true)
+        } else {
+          #expect(caughtError == nil)
         }
         guard let expected = step.expect else { continue }
         let context = Comment(rawValue: testCase.name)
@@ -139,8 +182,8 @@ struct LoopRangeCaseTests {
           #expect(player.loopRange?.end == expected.range?.end, context)
         }
         if let position = expected.position { #expect(abs(player.currentTime - position) <= 0.25, context) }
-        if let position = expected.positionAtLeast { #expect(player.currentTime >= position, context) }
-        if let position = expected.positionAtMost { #expect(player.currentTime <= position, context) }
+        if let lower = expected.positionAtLeast { #expect(player.currentTime >= lower, context) }
+        if let upper = expected.positionAtMost { #expect(player.currentTime <= upper, context) }
         if let changes = expected.changes { #expect(callbacks.loopRangeChanges.count == changes, context) }
         if let value = expected.cleared { #expect(cleared == value, context) }
       }
@@ -152,9 +195,9 @@ struct LoopRangeCaseTests {
     let player = makePlayer(engine: engine)
     try player.setQueue([Track(id: "a", src: "https://example.com/a.mp3")], playWhenReady: true)
     engine.emit(.itemPrepared(likelyToKeepUp: true))
-    player.setLoopRange(LoopRange(start: 1, end: 2))
+    try player.setLoopRange(LoopRange(start: 1, end: 2))
     let oldBoundary = try #require(engine.playbackBoundary).identifier
-    player.setLoopRange(LoopRange(start: 3, end: 4))
+    try player.setLoopRange(LoopRange(start: 3, end: 4))
     engine.emit(.playbackBoundaryReached(oldBoundary))
     #expect(engine.seekCalls.isEmpty)
     let replacementBoundary = try #require(engine.playbackBoundary).identifier
@@ -170,7 +213,7 @@ struct LoopRangeCaseTests {
     try player.setQueue([Track(id: "a", src: "https://example.com/a.mp3")], playWhenReady: true)
     engine.emit(.itemPrepared(likelyToKeepUp: true))
     engine.currentTime = 1.5
-    player.setLoopRange(LoopRange(start: 1, end: 2))
+    try player.setLoopRange(LoopRange(start: 1, end: 2))
     let oldBoundary = try #require(engine.playbackBoundary).identifier
     engine.seekResult = nil
 

@@ -245,8 +245,8 @@ final class AVPlayerEngine: PlayerEngine {
       forTimes: [NSValue(time: CMTime(seconds: seconds, preferredTimescale: 1000))], queue: .main,
     ) { [weak self] in
       Task { @MainActor in
-        guard let self, playbackBoundaryIdentifier == identifier else { return }
-        onEvent?(.playbackBoundaryReached(identifier))
+        guard let self, self.playbackBoundaryIdentifier == identifier else { return }
+        self.onEvent?(.playbackBoundaryReached(identifier))
       }
     }
   }
@@ -329,6 +329,7 @@ final class AVPlayerEngine: PlayerEngine {
     case .readyToPlay:
       // Ends the short start buffer `MediaLoader.resolveAndLoad` may have given the item.
       avPlayer.currentItem?.preferredForwardBufferDuration = bufferDuration / 1000
+    case .durationChanged: onEvent?(.durationChanged)
     case let .likelyToKeepUp(isLikely): onEvent?(.likelyToKeepUp(isLikely))
     case let .failed(error), let .failedToPlayToEnd(error): reportFailure(error)
     case .playedToEnd: onEvent?(.playedToEnd)
