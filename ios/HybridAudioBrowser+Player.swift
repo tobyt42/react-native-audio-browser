@@ -133,6 +133,18 @@ public extension HybridAudioBrowser {
     onMainActor { player?.retryNow() }
   }
 
+  func setLoopRange(range _: LoopRange) throws {
+    throw NSError(domain: "AudioBrowser", code: 1, userInfo: [NSLocalizedDescriptionKey: "Loop Range not implemented"])
+  }
+
+  func getLoopRange() throws -> LoopRange? {
+    throw NSError(domain: "AudioBrowser", code: 1, userInfo: [NSLocalizedDescriptionKey: "Loop Range not implemented"])
+  }
+
+  func clearLoopRange() throws -> Bool {
+    throw NSError(domain: "AudioBrowser", code: 1, userInfo: [NSLocalizedDescriptionKey: "Loop Range not implemented"])
+  }
+
   // MARK: - Sleep Timer
 
   func getSleepTimer() throws -> SleepTimer {

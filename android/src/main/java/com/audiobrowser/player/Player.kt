@@ -17,6 +17,7 @@ import androidx.media3.database.StandaloneDatabaseProvider
 import androidx.media3.datasource.cache.LeastRecentlyUsedCacheEvictor
 import androidx.media3.datasource.cache.SimpleCache
 import androidx.media3.exoplayer.ExoPlayer
+import androidx.media3.exoplayer.PlayerMessage
 import androidx.media3.session.MediaLibraryService
 import androidx.media3.session.MediaSession
 import androidx.media3.session.SessionError
@@ -61,6 +62,8 @@ import com.margelo.nitro.audiobrowser.GateEvent
 import com.margelo.nitro.audiobrowser.GateReason
 import com.margelo.nitro.audiobrowser.ImageContext
 import com.margelo.nitro.audiobrowser.ImageSource
+import com.margelo.nitro.audiobrowser.LoopRange
+import com.margelo.nitro.audiobrowser.LoopRangeChangedEvent
 import com.margelo.nitro.audiobrowser.NativeGateRequest
 import com.margelo.nitro.audiobrowser.NavigationError
 import com.margelo.nitro.audiobrowser.NavigationErrorType
@@ -175,6 +178,47 @@ internal constructor(
       pause = { pause() },
       onChanged = { callbacks?.onSleepTimerChanged(it) },
     )
+
+  private var loopRange: LoopRange? = null
+  private var loopRangeMessage: PlayerMessage? = null
+
+  fun getLoopRange(): LoopRange? = loopRange
+
+  fun setLoopRange(range: LoopRange) {
+    loopRange = range
+    callbacks?.onLoopRangeChanged(LoopRangeChangedEvent(range))
+    armLoopRange()
+  }
+
+  fun clearLoopRange(): Boolean {
+    if (loopRange == null) return false
+    loopRange = null
+    loopRangeMessage?.cancel()
+    loopRangeMessage = null
+    callbacks?.onLoopRangeChanged(LoopRangeChangedEvent(null))
+    return true
+  }
+
+  internal fun armLoopRange() {
+    loopRangeMessage?.cancel()
+    loopRangeMessage = null
+    val range = loopRange ?: return
+    val endMs = (range.end * 1000).toLong()
+    if (exoPlayer.currentPosition >= endMs || exoPlayer.currentMediaItem == null) return
+    loopRangeMessage =
+      exoPlayer
+        .createMessage { _, _ ->
+          // Delivery is on main: this seek stays native and does not depend on progress events.
+          if (loopRange === range) {
+            exoPlayer.seekTo((range.start * 1000).toLong())
+            armLoopRange()
+          }
+        }
+        .setLooper(Looper.getMainLooper())
+        .setPosition(exoPlayer.currentMediaItemIndex, endMs)
+        .setDeleteAfterDelivery(true)
+        .send()
+  }
 
   /** The local engine. Rebuilt when the engine options change. */
   internal lateinit var exoPlayer: ExoPlayer

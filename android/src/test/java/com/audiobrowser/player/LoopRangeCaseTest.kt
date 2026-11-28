@@ -1,0 +1,155 @@
+package com.audiobrowser.player
+
+import android.os.Looper
+import androidx.media3.common.C
+import com.audiobrowser.Callbacks
+import com.audiobrowser.TestFixtures
+import com.audiobrowser.goOnline
+import com.audiobrowser.model.PlayerSetupOptions
+import com.audiobrowser.silentWavUri
+import com.audiobrowser.util.TrackFactory
+import com.margelo.nitro.audiobrowser.LoopRange
+import java.lang.reflect.Proxy
+import java.time.Duration
+import kotlinx.serialization.json.*
+import org.junit.After
+import org.junit.Assert.*
+import org.junit.Rule
+import org.junit.Test
+import org.junit.rules.TemporaryFolder
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.RuntimeEnvironment
+import org.robolectric.Shadows.shadowOf
+import org.robolectric.annotation.Config
+import org.robolectric.shadows.ShadowSystemClock
+
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [28])
+class LoopRangeCaseTest {
+  @get:Rule val folder = TemporaryFolder()
+  private val application = RuntimeEnvironment.getApplication()
+  private val player = Player(application)
+
+  @After fun release() = player.exoPlayer.release()
+
+  @Test
+  fun `the real Player satisfies the shared Loop Range contract`() {
+    val file =
+      Json.parseToJsonElement(
+          checkNotNull(javaClass.getResource("/loop-range-cases.json")).readText()
+        )
+        .jsonObject
+    player.setup(PlayerSetupOptions())
+    player.exoPlayer.trackSelectionParameters =
+      player.exoPlayer.trackSelectionParameters
+        .buildUpon()
+        .setTrackTypeDisabled(C.TRACK_TYPE_AUDIO, true)
+        .build()
+    goOnline(application)
+    val src = folder.silentWavUri(Duration.ofSeconds(30))
+    for (entry in file.getValue("cases").jsonArray) {
+      val case = entry.jsonObject
+      if (case["platforms"]?.jsonArray?.none { it.jsonPrimitive.content == "android" } == true)
+        continue
+      val name = case.getValue("name").jsonPrimitive.content
+      player.pause()
+      player.clearLoopRange()
+      var changes = 0
+      player.callbacks =
+        Proxy.newProxyInstance(Callbacks::class.java.classLoader, arrayOf(Callbacks::class.java)) {
+          _,
+          method,
+          _ ->
+          if (method.name == "onLoopRangeChanged") changes++
+          if (method.returnType == Boolean::class.javaPrimitiveType) false else null
+        } as Callbacks
+      player.exoPlayer.setMediaItems(listOf(TrackFactory.toMedia3(TestFixtures.track(src = src))))
+      player.exoPlayer.prepare()
+      until("ready") { player.exoPlayer.playbackState == androidx.media3.common.Player.STATE_READY }
+      for (element in case.getValue("steps").jsonArray) {
+        val step = element.jsonObject
+        var cleared: Boolean? = null
+        when (step.getValue("action").jsonPrimitive.content) {
+          "set" -> {
+            val r = step.getValue("range").jsonObject
+            player.setLoopRange(
+              LoopRange(
+                r.getValue("start").jsonPrimitive.double,
+                r.getValue("end").jsonPrimitive.double,
+              )
+            )
+          }
+          "clear" -> cleared = player.clearLoopRange()
+          "seek" -> {
+            player.exoPlayer.seekTo(
+              (step.getValue("position").jsonPrimitive.double * 1000).toLong()
+            )
+            settle()
+          }
+          "play" -> {
+            player.play()
+            until("playing") { player.exoPlayer.isPlaying }
+          }
+          "advance" -> advance(step.getValue("seconds").jsonPrimitive.double)
+          else -> error("$name: unknown action $step")
+        }
+        step["expect"]?.jsonObject?.forEach { (key, value) ->
+          when (key) {
+            "position" ->
+              assertEquals(
+                name,
+                value.jsonPrimitive.double,
+                player.exoPlayer.currentPosition / 1000.0,
+                0.25,
+              )
+            "changes" -> assertEquals(name, value.jsonPrimitive.int, changes)
+            "cleared" -> assertEquals(name, value.jsonPrimitive.boolean, cleared)
+            "range" ->
+              if (value is JsonNull) assertNull(name, player.getLoopRange())
+              else {
+                val r = checkNotNull(player.getLoopRange())
+                assertEquals(
+                  name,
+                  value.jsonObject.getValue("start").jsonPrimitive.double,
+                  r.start,
+                  0.0,
+                )
+                assertEquals(
+                  name,
+                  value.jsonObject.getValue("end").jsonPrimitive.double,
+                  r.end,
+                  0.0,
+                )
+              }
+            else -> error("$name: unknown expectation $key")
+          }
+        }
+      }
+    }
+  }
+
+  private fun settle() {
+    repeat(5) {
+      Thread.sleep(10)
+      shadowOf(Looper.getMainLooper()).idle()
+    }
+  }
+
+  private fun advance(seconds: Double) {
+    repeat((seconds * 100).toInt()) {
+      ShadowSystemClock.advanceBy(Duration.ofMillis(10))
+      Thread.sleep(10)
+      shadowOf(Looper.getMainLooper()).idle()
+    }
+    settle()
+  }
+
+  private fun until(what: String, condition: () -> Boolean) {
+    val deadline = System.nanoTime() + 10_000_000_000
+    while (!condition()) {
+      if (System.nanoTime() > deadline) fail("timed out waiting for $what")
+      advance(0.01)
+    }
+  }
+}
