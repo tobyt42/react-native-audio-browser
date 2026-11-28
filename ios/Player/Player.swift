@@ -733,6 +733,14 @@ final class Player {
   // MARK: - Track Loading
 
   private func trackDidPlayToEnd() {
+    if let range = loopRange, playWhenReady,
+       range.start < currentTime,
+       range.end >= currentTime,
+       duration <= 0 || range.end >= duration
+    {
+      seek(to: range.start)
+      return
+    }
     sleepTimerManager.onTrackPlayedToEnd()
 
     if repeatMode == .track {
@@ -813,7 +821,21 @@ final class Player {
   private(set) var loopRange: LoopRange?
   private var loopBoundaryIdentifier = 0
 
-  func setLoopRange(_ range: LoopRange) {
+  func setLoopRange(_ range: LoopRange) throws {
+    let message: String? = if range.start < 0 || range.end < 0 {
+      "Loop Range positions must not be negative"
+    } else if !(range.start < range.end) {
+      "Loop Range start must be less than end"
+    } else if currentTrack == nil {
+      "Loop Range requires an Active Track"
+    } else if currentTrack?.live == true {
+      "Loop Range is not available for a live Active Track"
+    } else {
+      nil
+    }
+    if let message {
+      throw NSError(domain: "AudioBrowser", code: 1, userInfo: [NSLocalizedDescriptionKey: message])
+    }
     loopRange = range
     armLoopBoundary()
     callbacks?.playerDidChangeLoopRange(LoopRangeChangedEvent(range: range))
@@ -830,7 +852,10 @@ final class Player {
 
   private func armLoopBoundary() {
     loopBoundaryIdentifier += 1
-    let end = loopRange.flatMap { currentTime < $0.end ? $0.end : nil }
+    let end = loopRange.flatMap { range -> Double? in
+      let end = duration.isFinite && duration > 0 ? min(range.end, duration) : range.end
+      return range.start < end && currentTime < end ? end : nil
+    }
     engine.setPlaybackBoundary(at: end, identifier: loopBoundaryIdentifier)
   }
 
@@ -1132,6 +1157,8 @@ final class Player {
       armLoopBoundary()
       if playWhenReady { engine.play() }
       if !beginDeferredSeek(), likelyToKeepUp { bufferBecameSufficient() }
+    case .durationChanged:
+      armLoopBoundary()
     case let .loadFailed(error):
       // A failure after the terminal error is the same connection's, reported late.
       guard state != .error else { return }

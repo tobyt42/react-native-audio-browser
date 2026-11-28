@@ -356,6 +356,7 @@ class PlayerListener(private val player: Player) : MediaPlayer.Listener {
   }
 
   override fun onTimelineChanged(timeline: Timeline, reason: Int) {
+    player.armLoopRange()
     val tracks = player.changedQueueTracks() ?: return
     player.callbacks?.onPlaybackQueueChanged(tracks)
     player.playbackStateStore.saveQueue(tracks)

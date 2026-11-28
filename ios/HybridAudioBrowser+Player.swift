@@ -134,7 +134,12 @@ public extension HybridAudioBrowser {
   }
 
   func setLoopRange(range: LoopRange) throws {
-    onMainActor { player?.setLoopRange(range) }
+    try onMainActor {
+      guard let player else {
+        throw NSError(domain: "AudioBrowser", code: 1, userInfo: [NSLocalizedDescriptionKey: "Loop Range requires an Active Track"])
+      }
+      try player.setLoopRange(range)
+    }
   }
 
   func getLoopRange() throws -> LoopRange? {

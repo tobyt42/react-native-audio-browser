@@ -8,6 +8,8 @@ import Foundation
 enum EngineEvent {
   /// The loaded item is now the player's current item, and observed.
   case itemPrepared(likelyToKeepUp: Bool)
+  /// The current item resolved or revised its duration.
+  case durationChanged
   /// Loading the resolved asset failed; the retry loop classifies the error.
   case loadFailed(Error)
   /// The asset loaded but cannot play.
