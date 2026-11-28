@@ -4,16 +4,21 @@ import type { ChannelMode } from '../../features'
  * Applies the Channel Mode on web by routing the audio element through a Web
  * Audio graph:
  *
- *   element → source → up-mix → splitter(2) → merger(2) → destination
+ *   element → source → first two → up-mix → splitter(2) → merger(2) → destination
  *
  * Only the splitter→merger edges change with the mode. Created once per
  * element, because a browser allows one `MediaElementAudioSourceNode` per
  * element and the element has no direct output once it exists.
  *
- * The up-mix gain node forces two channels with speaker rules, so a mono
- * source reaches both splitter outputs and plays the same in every mode. The
- * cost is that a source with more than two channels is down-mixed to stereo
- * by speaker rules instead of keeping its first two channels.
+ * The two gain nodes before the splitter shape the source into the
+ * splitter's two channels, using the Web Audio channel mixing rules:
+ *
+ * - "first two" (`clamped-max`, 2, `discrete`) keeps a mono or stereo source
+ *   as it is and drops every channel past the first two of a wider one, so a
+ *   5.1 source gives its front left and right, not a speaker down-mix.
+ * - "up-mix" (`explicit`, 2, `speakers`) copies a mono source to both
+ *   channels, so a mono source plays the same in every mode, and leaves two
+ *   channels as they are.
  */
 export class ChannelRouter {
   private readonly context: AudioContext
@@ -23,6 +28,10 @@ export class ChannelRouter {
   constructor(element: HTMLMediaElement, mode: ChannelMode) {
     const context = new AudioContext()
     const source = context.createMediaElementSource(element)
+    const firstTwo = context.createGain()
+    firstTwo.channelCount = 2
+    firstTwo.channelCountMode = 'clamped-max'
+    firstTwo.channelInterpretation = 'discrete'
     const upmix = context.createGain()
     upmix.channelCount = 2
     upmix.channelCountMode = 'explicit'
@@ -30,7 +39,8 @@ export class ChannelRouter {
     this.splitter = context.createChannelSplitter(2)
     this.merger = context.createChannelMerger(2)
 
-    source.connect(upmix)
+    source.connect(firstTwo)
+    firstTwo.connect(upmix)
     upmix.connect(this.splitter)
     this.merger.connect(context.destination)
     this.context = context

@@ -8,7 +8,8 @@ import { NativeAudioBrowser } from './NativeAudioBrowser'
 /**
  * The web `web.audioProcessing` opt-in, through the real `setupPlayer`, a fake
  * Shaka and a fake Web Audio API. happy-dom has no Web Audio, so the fake
- * records the graph and the tests read which source channel reaches each ear.
+ * records the graph and works out its channel mixing as the Web Audio spec
+ * defines it, and the tests read which source channel reaches each ear.
  */
 
 const loads: { uri: string; crossOrigin: string | null }[] = []
@@ -49,12 +50,70 @@ interface Edge {
   input: number
 }
 
+/**
+ * One channel of a signal: the source channels summed into it. Gains are
+ * left out; only which source channel reaches which ear matters here.
+ */
+type Channel = string[]
+
+const sourceChannelNames: Record<number, string[]> = {
+  1: ['M'],
+  2: ['L', 'R'],
+  4: ['L', 'R', 'SL', 'SR'],
+  6: ['L', 'R', 'C', 'LFE', 'SL', 'SR']
+}
+
+const sum = (...channels: Channel[]): Channel =>
+  [...new Set(channels.flat())].sort()
+
+/**
+ * The Web Audio spec's channel up-mixing and down-mixing of `input` to
+ * `count` channels. Only the speaker layouts this graph can meet are
+ * modelled; any other throws, so an unexpected mix fails the test.
+ */
+function mix(
+  input: Channel[],
+  count: number,
+  interpretation: string
+): Channel[] {
+  if (input.length === count) return input
+  if (interpretation === 'discrete') {
+    return Array.from({ length: count }, (_, i) => input[i] ?? [])
+  }
+  const [l, r, c, , sl, sr] = input
+  if (count === 2 && input.length === 1) return [input[0]!, input[0]!]
+  if (count === 1 && input.length === 2) return [sum(l!, r!)]
+  if (count === 2 && input.length === 4) {
+    return [sum(l!, input[2]!), sum(r!, input[3]!)]
+  }
+  if (count === 2 && input.length === 6) {
+    return [sum(l!, c!, sl!), sum(r!, c!, sr!)]
+  }
+  throw new Error(`no speaker mix from ${input.length} to ${count}`)
+}
+
 class FakeNode {
   edges: Edge[] = []
   channelCount = 2
   channelCountMode = 'max'
   channelInterpretation = 'speakers'
-  constructor(readonly kind: string) {}
+  constructor(
+    readonly kind: string,
+    readonly context: FakeAudioContext,
+    readonly ports = 1
+  ) {
+    context.nodes.push(this)
+    if (kind === 'splitter') {
+      this.channelCount = ports
+      this.channelCountMode = 'explicit'
+      this.channelInterpretation = 'discrete'
+    } else if (kind === 'merger') {
+      this.channelCount = 1
+      this.channelCountMode = 'explicit'
+    } else if (kind === 'destination') {
+      this.channelCountMode = 'explicit'
+    }
+  }
   connect(to: FakeNode, output = 0, input = 0): FakeNode {
     this.edges.push({ to, output, input })
     return to
@@ -62,14 +121,60 @@ class FakeNode {
   disconnect(): void {
     this.edges = []
   }
+
+  /** The node's input `input`, mixed as its channel properties say. */
+  private input(input: number): Channel[] {
+    const sources = this.context.nodes.flatMap((node) =>
+      node.edges
+        .filter((e) => e.to === this && e.input === input)
+        .map((e) => node.output(e.output))
+    )
+    if (sources.length === 0) return []
+    const widest = Math.max(...sources.map((s) => s.length))
+    const count =
+      this.channelCountMode === 'explicit'
+        ? this.channelCount
+        : this.channelCountMode === 'clamped-max'
+          ? Math.min(widest, this.channelCount)
+          : widest
+    const mixed = sources.map((s) => mix(s, count, this.channelInterpretation))
+    return Array.from({ length: count }, (_, i) =>
+      sum(...mixed.map((s) => s[i]!))
+    )
+  }
+
+  /** What leaves output `output`. */
+  output(output: number): Channel[] {
+    switch (this.kind) {
+      case 'source':
+        return sourceChannelNames[this.context.sourceChannels]!.map((n) => [n])
+      case 'splitter':
+        return [this.input(0)[output]!]
+      case 'merger':
+        return Array.from(
+          { length: this.ports },
+          (_, i) => this.input(i)[0] ?? []
+        )
+      default:
+        return this.input(0)
+    }
+  }
+
+  /** What the node plays, for the destination. */
+  heard(): Channel[] {
+    return this.input(0)
+  }
 }
 
 class FakeAudioContext {
   static instances: FakeAudioContext[] = []
   state = 'suspended'
-  readonly destination = new FakeNode('destination')
+  readonly nodes: FakeNode[] = []
+  readonly destination = new FakeNode('destination', this)
   source?: FakeNode
   sourceElement?: HTMLMediaElement
+  /** How many channels the element's current source has. */
+  sourceChannels = 2
   resumes = 0
   constructor() {
     FakeAudioContext.instances.push(this)
@@ -77,19 +182,17 @@ class FakeAudioContext {
   createMediaElementSource(element: HTMLMediaElement): FakeNode {
     if (this.source) throw new Error('InvalidStateError')
     this.sourceElement = element
-    this.source = new FakeNode('source')
+    this.source = new FakeNode('source', this)
     return this.source
   }
   createGain(): FakeNode {
-    return new FakeNode('gain')
+    return new FakeNode('gain', this)
   }
   createChannelSplitter(outputs: number): FakeNode {
-    expect(outputs).toBe(2)
-    return new FakeNode('splitter')
+    return new FakeNode('splitter', this, outputs)
   }
   createChannelMerger(inputs: number): FakeNode {
-    expect(inputs).toBe(2)
-    return new FakeNode('merger')
+    return new FakeNode('merger', this, inputs)
   }
   resume(): Promise<void> {
     this.resumes++
@@ -98,36 +201,18 @@ class FakeAudioContext {
   }
 }
 
-/** The single path from `from` along output-0 edges until a node of `kind`. */
-function follow(from: FakeNode, kind: string): FakeNode[] {
-  const path = [from]
-  let node = from
-  while (node.kind !== kind) {
-    expect(node.edges).toHaveLength(1)
-    node = node.edges[0]!.to
-    path.push(node)
-  }
-  return path
-}
-
 /**
- * Which source channel each ear hears, read from the recorded graph: the
- * source must reach the splitter as two channels, and the merger must feed
- * the destination; the splitter→merger edges then decide the ears.
+ * Which source channels each ear hears, for a source of `channels` channels:
+ * the graph's mixing worked out as the Web Audio spec defines it.
  */
-function ears(ctx: FakeAudioContext): { left: string[]; right: string[] } {
-  const toSplitter = follow(ctx.source!, 'splitter')
-  const splitter = toSplitter[toSplitter.length - 1]!
-  const merger = splitter.edges[0]!.to
-  expect(merger.kind).toBe('merger')
-  expect(follow(merger, 'destination')).toHaveLength(2)
-  const name = ['L', 'R']
-  const heard = (input: number) =>
-    splitter.edges
-      .filter((e) => e.to === merger && e.input === input)
-      .map((e) => name[e.output]!)
-      .sort()
-  return { left: heard(0), right: heard(1) }
+function ears(
+  ctx: FakeAudioContext,
+  channels = 2
+): { left: string[]; right: string[] } {
+  ctx.sourceChannels = channels
+  const [left, right, ...rest] = ctx.destination.heard()
+  expect(rest).toEqual([])
+  return { left: left!, right: right! }
 }
 
 const track = (n: number): Track => ({
@@ -245,19 +330,29 @@ describe('web audioProcessing on', () => {
     })
   })
 
-  it('up-mixes a mono source to both channels before splitting', async () => {
-    await setup({ audioProcessing: true })
-    const path = follow(FakeAudioContext.instances[0]!.source!, 'splitter')
-    const beforeSplitter = path[path.length - 2]!
+  it('plays a mono source in both ears in every mode', async () => {
+    const { browser } = await setup({ audioProcessing: true })
+    const ctx = FakeAudioContext.instances[0]!
 
-    // Speaker up-mixing copies a mono input to both L and R, so 'right'
-    // never silences a mono track.
-    expect(beforeSplitter).toMatchObject({
-      channelCount: 2,
-      channelCountMode: 'explicit',
-      channelInterpretation: 'speakers'
-    })
+    for (const mode of ['stereo', 'left', 'right'] as const) {
+      browser.setChannelMode(mode)
+      expect(ears(ctx, 1)).toEqual({ left: ['M'], right: ['M'] })
+    }
   })
+
+  it.each([4, 6])(
+    'plays only the first two channels of a %i-channel source',
+    async (channels) => {
+      const { browser } = await setup({ audioProcessing: true })
+      const ctx = FakeAudioContext.instances[0]!
+
+      expect(ears(ctx, channels)).toEqual({ left: ['L'], right: ['R'] })
+      browser.setChannelMode('left')
+      expect(ears(ctx, channels)).toEqual({ left: ['L'], right: ['L'] })
+      browser.setChannelMode('right')
+      expect(ears(ctx, channels)).toEqual({ left: ['R'], right: ['R'] })
+    }
+  )
 
   it('resumes the audio context on play', async () => {
     const { browser } = await setup({ audioProcessing: true })
