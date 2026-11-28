@@ -35,6 +35,7 @@ let package = Package(
         "Player/ShuffleOrder.swift",
         "Player/DeferredSeek.swift",
         "Player/MediaLoader.swift",
+        "Player/ChannelModeTap.swift",
         "Player/PlaybackFailure.swift",
         "Player/ErrorStatus.swift",
         "Player/NowPlayingLines.swift",

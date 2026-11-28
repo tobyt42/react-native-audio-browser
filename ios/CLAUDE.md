@@ -151,6 +151,8 @@ ios/
 │   │                                 # Mutations return QueueChange
 │   ├── ShuffleOrder.swift            # Fisher-Yates shuffle ordering (value type)
 │   ├── MediaLoader.swift             # @MainActor URL resolution, AVURLAsset, metadata/playable loading
+│   ├── ChannelModeTap.swift          # MTAudioProcessingTap carrying out the Channel Mode; the shared
+│   │                                 #   ChannelModeSwitch every item's tap reads (ADR 0016)
 │   ├── NowPlayingUpdater.swift       # @MainActor now-playing state (override, flash, formatter,
 │   │                                 #   timed metadata), lines + artwork; reads NowPlayingSource
 │   ├── NowPlayingLines.swift         # Pure line ranking: flash, formatter, override, track (tested);

@@ -6,8 +6,8 @@ import Testing
 @Suite("Player - channel mode")
 struct PlayerChannelModeTests {
   @MainActor
-  private func makeSubject() -> (Player, MockPlayerCallbacks) {
-    let player = makePlayer()
+  private func makeSubject(engine: MockPlayerEngine = MockPlayerEngine()) -> (Player, MockPlayerCallbacks) {
+    let player = makePlayer(engine: engine)
     let callbacks = MockPlayerCallbacks()
     player.callbacks = callbacks
     return (player, callbacks)
@@ -73,5 +73,34 @@ struct PlayerChannelModeTests {
 
     #expect(player.channelMode == .left)
     #expect(callbacks.channelModeChanges.map(\.mode) == [.left])
+  }
+
+  @Test @MainActor
+  func handsEachChangeToTheEngine() {
+    let engine = MockPlayerEngine()
+    let (player, _) = makeSubject(engine: engine)
+
+    player.channelMode = .left
+    player.channelMode = .left
+    player.channelMode = .right
+
+    #expect(engine.channelModeCalls == [.left, .right])
+  }
+
+  @Test @MainActor
+  func everyLoadCarriesTheCurrentMode() throws {
+    let engine = MockPlayerEngine()
+    let (player, _) = makeSubject(engine: engine)
+    player.channelMode = .left
+
+    try player.setQueue([a, b])
+    player.next()
+    player.channelMode = .right
+    // A new AVPlayer, as after a media-services reset: its item still loads with the mode.
+    player.mediaServicesWereReset()
+
+    #expect(engine.recreateCount == 1)
+    #expect(engine.resolveAndLoadCalls == [a.src, b.src, b.src])
+    #expect(engine.loadChannelModes == [.left, .left, .right])
   }
 }
