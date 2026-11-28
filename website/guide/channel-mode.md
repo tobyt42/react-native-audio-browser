@@ -20,6 +20,13 @@ A [`ChannelMode`](/api/features/playback/#channelmode) is one of three values:
 A mono source plays the same in every mode. A source with more than two
 channels uses its first two as left and right.
 
+::: warning HLS on iOS
+On iOS, an HLS source (`.m3u8`) ignores Channel Mode and always plays in
+stereo: AVPlayer does not let an app process HLS audio. The mode stays set
+and applies again when a progressive file (mp3, m4a) plays. Android and web
+apply it to HLS too.
+:::
+
 ## Setting the mode
 
 Set it with
