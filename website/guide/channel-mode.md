@@ -18,7 +18,10 @@ A [`ChannelMode`](/api/features/playback/#channelmode) is one of three values:
 | `'right'`  | Only the right channel, in both ears as centred mono. |
 
 A mono source plays the same in every mode. A source with more than two
-channels uses its first two as left and right.
+channels uses its first two as left and right on Android and iOS; on web it is
+first mixed down to stereo.
+
+On web the mode applies only when the app opts in at setup. See [Web](#web).
 
 ::: warning HLS on iOS
 On iOS, an HLS source (`.m3u8`) ignores Channel Mode and always plays in
@@ -46,6 +49,30 @@ track starts, when you replace the queue, and through `stop()` and `reset()`.
 
 On Android and iOS, call it after `setupPlayer` resolves: a call before that
 is ignored and `getChannelMode()` returns `'stereo'`.
+
+## Web
+
+On web, Channel Mode needs `web.audioProcessing`, which is off by default:
+
+```ts
+await setupPlayer({ web: { audioProcessing: true } })
+```
+
+With it on, playback always goes through a Web Audio graph, in every mode,
+`'stereo'` included. The browser lets that graph hear a source from another
+origin only when the source was fetched with CORS, so the player requests
+every source with CORS. **Every source must then send CORS headers**
+(`Access-Control-Allow-Origin`), even while the mode is `'stereo'`. A source
+without them fails to load with a playback error. Many radio streams send no
+CORS headers, so leave the option off in an app that plays them.
+
+With it off, there is no graph and no CORS request, and `setChannelMode` only
+stores and reports the mode: `getChannelMode()` and `onChannelModeChanged`
+work as on the other platforms, but the audio does not change.
+
+The option is read at the first `setupPlayer` call only. The browser starts
+the audio graph on the first play the user starts, as it does for any
+autoplay-restricted audio.
 
 ## Keeping a control in sync
 
