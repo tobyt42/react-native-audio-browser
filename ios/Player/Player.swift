@@ -808,6 +808,37 @@ final class Player {
     if !(playbackActive && playWhenReady) { persistence.save() }
   }
 
+  // MARK: - Loop Range
+
+  private(set) var loopRange: LoopRange?
+  private var loopBoundaryIdentifier = 0
+
+  func setLoopRange(_ range: LoopRange) {
+    loopRange = range
+    armLoopBoundary()
+    callbacks?.playerDidChangeLoopRange(LoopRangeChangedEvent(range: range))
+  }
+
+  @discardableResult
+  func clearLoopRange() -> Bool {
+    guard loopRange != nil else { return false }
+    loopRange = nil
+    armLoopBoundary()
+    callbacks?.playerDidChangeLoopRange(LoopRangeChangedEvent(range: nil))
+    return true
+  }
+
+  private func armLoopBoundary() {
+    loopBoundaryIdentifier += 1
+    let end = loopRange.flatMap { currentTime < $0.end ? $0.end : nil }
+    engine.setPlaybackBoundary(at: end, identifier: loopBoundaryIdentifier)
+  }
+
+  private func loopBoundaryReached(_ identifier: Int) {
+    guard identifier == loopBoundaryIdentifier, let range = loopRange, playWhenReady else { return }
+    seek(to: range.start)
+  }
+
   // MARK: - Seeking
 
   /// Seeks the current item. While it awaits the next item, or in .error for the restart, the
@@ -898,6 +929,8 @@ final class Player {
   /// A completion arriving after a track change belongs to the old item, and reports false
   /// without touching the new one's deferred seek.
   private func seekItem(to seconds: TimeInterval, completion: @escaping @MainActor (Bool) -> Void) {
+    loopBoundaryIdentifier += 1
+    engine.setPlaybackBoundary(at: nil, identifier: loopBoundaryIdentifier)
     let generation = deferredSeek.generation
     resetPlayedSinceConnect()
     seekCount += 1
@@ -911,7 +944,10 @@ final class Player {
       // A seek into the buffer may play on with no transition to .playing.
       if finished, seek == seekCount { markPlayedIfPlayingThrough() }
       seekDidLand(finished: finished)
-      if finished { saveSnapshotWhileNothingPlays() }
+      if finished {
+        saveSnapshotWhileNothingPlays()
+        if seek == seekCount { armLoopBoundary() }
+      }
       completion(finished)
     }
   }
@@ -1093,6 +1129,7 @@ final class Player {
     case let .itemPrepared(likelyToKeepUp):
       load?.itemPrepared = true
       connectionItemPrepared = true
+      armLoopBoundary()
       if playWhenReady { engine.play() }
       if !beginDeferredSeek(), likelyToKeepUp { bufferBecameSufficient() }
     case let .loadFailed(error):
@@ -1121,6 +1158,8 @@ final class Player {
       if !awaitingItem, playWhenReady { transition(.audioFrameDecoded) }
     case .playedToEnd:
       itemDidPlayToEnd()
+    case let .playbackBoundaryReached(identifier):
+      loopBoundaryReached(identifier)
     case .stalled:
       // A nudge only: this also arrives while audio plays, so the stall watch keys on the state.
       if playWhenReady, state != .error { engine.play() }
