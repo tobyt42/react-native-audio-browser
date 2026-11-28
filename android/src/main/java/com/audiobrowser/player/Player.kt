@@ -185,6 +185,10 @@ internal constructor(
   fun getLoopRange(): LoopRange? = loopRange
 
   fun setLoopRange(range: LoopRange) {
+    require(range.start >= 0 && range.end >= 0) { "Loop Range positions must not be negative" }
+    require(range.start < range.end) { "Loop Range start must be less than end" }
+    val track = requireNotNull(currentTrack) { "Loop Range requires an Active Track" }
+    require(track.live != true) { "Loop Range is not available for a live Active Track" }
     loopRange = range
     callbacks?.onLoopRangeChanged(LoopRangeChangedEvent(range))
     armLoopRange()
@@ -203,7 +207,10 @@ internal constructor(
     loopRangeMessage?.cancel()
     loopRangeMessage = null
     val range = loopRange ?: return
-    val endMs = (range.end * 1000).toLong()
+    val requestedEndMs = (range.end * 1000).toLong()
+    val durationMs = exoPlayer.duration
+    val endMs = if (durationMs > 0) minOf(requestedEndMs, durationMs) else requestedEndMs
+    if ((range.start * 1000).toLong() >= endMs) return
     if (exoPlayer.currentPosition >= endMs || exoPlayer.currentMediaItem == null) return
     loopRangeMessage =
       exoPlayer
@@ -215,7 +222,10 @@ internal constructor(
           }
         }
         .setLooper(Looper.getMainLooper())
-        .setPosition(exoPlayer.currentMediaItemIndex, endMs)
+        .setPosition(
+          exoPlayer.currentMediaItemIndex,
+          if (durationMs > 0 && requestedEndMs >= durationMs) C.TIME_END_OF_SOURCE else endMs,
+        )
         .setDeleteAfterDelivery(true)
         .send()
   }

@@ -24,11 +24,37 @@ class TestPlayer extends Player {
     this.current = { src: 'https://example.com/track.mp3' } as Track
   }
 
+  configureTrack(
+    track?: { live?: boolean } | null,
+    durationKnown = true
+  ): void {
+    Object.defineProperty(this.requireElement(), 'duration', {
+      value: durationKnown ? 30 : NaN,
+      configurable: true
+    })
+    this.current =
+      track === null ? undefined : ({ ...this.current, ...track } as Track)
+  }
+
+  prepare(): void {
+    Object.defineProperty(this.requireElement(), 'duration', {
+      value: 30,
+      configurable: true
+    })
+    this.requireElement().dispatchEvent(new Event('durationchange'))
+  }
+
   advance(seconds: number, event = 'timeupdate'): void {
     for (let elapsed = 0; elapsed < seconds - 0.00001; elapsed += 0.01) {
-      if (this.playWhenReady) this.requireElement().currentTime += 0.01
+      if (this.playWhenReady)
+        this.requireElement().currentTime = Math.min(
+          this.requireElement().duration,
+          this.requireElement().currentTime + 0.01
+        )
       this.requireElement().dispatchEvent(new Event(event))
       vi.advanceTimersByTime(10)
+      if (this.requireElement().currentTime >= this.requireElement().duration)
+        this.requireElement().dispatchEvent(new Event('ended'))
     }
   }
 
@@ -68,6 +94,11 @@ describe('Loop Range shared conformance', () => {
 
   for (const scenario of cases.cases) {
     it(scenario.name, () => {
+      const setup = scenario as {
+        track?: { live?: boolean } | null
+        durationKnown?: boolean
+      }
+      player.configureTrack(setup.track, setup.durationKnown)
       for (const step of scenario.steps) {
         const action = step as {
           action: string
@@ -77,29 +108,71 @@ describe('Loop Range shared conformance', () => {
           expect?: Record<string, unknown>
         }
         let cleared: boolean | undefined
-        switch (action.action) {
-          case 'set':
-            player.setLoopRange(action.range!)
-            break
-          case 'clear':
-            cleared = player.clearLoopRange()
-            break
-          case 'seek':
-            player.seekTo(action.position!)
-            break
-          case 'play':
-            player.play()
-            break
-          case 'advance':
-            player.advance(action.seconds!)
-            break
-          default:
-            throw new Error(`Unknown Loop Range action: ${action.action}`)
+        let error: unknown
+        try {
+          switch (action.action) {
+            case 'set':
+              player.setLoopRange(action.range!)
+              break
+            case 'clear':
+              cleared = player.clearLoopRange()
+              break
+            case 'seek':
+              player.seekTo(action.position!)
+              break
+            case 'play':
+              player.play()
+              break
+            case 'advanceToLoop': {
+              let previous = player.getProgress().position
+              let looped = false
+              for (
+                let elapsed = 0;
+                elapsed < action.seconds!;
+                elapsed += 0.01
+              ) {
+                player.advance(0.01)
+                const position = player.getProgress().position
+                if (position < previous - 0.001) {
+                  looped = true
+                  break
+                }
+                previous = position
+              }
+              expect(looped).toBe(true)
+              break
+            }
+            case 'prepare':
+              player.prepare()
+              break
+            case 'advance':
+              player.advance(action.seconds!)
+              break
+            default:
+              throw new Error(`Unknown Loop Range action: ${action.action}`)
+          }
+        } catch (caught) {
+          error = caught
         }
+        if (!action.expect?.error) expect(error).toBeUndefined()
         for (const [key, value] of Object.entries(action.expect ?? {})) {
           switch (key) {
+            case 'error':
+              expect(error).toBeInstanceOf(Error)
+              expect((error as Error).message).toContain(value)
+              break
             case 'range':
               expect(player.getLoopRange()).toEqual(value ?? undefined)
+              break
+            case 'positionAtLeast':
+              expect(player.getProgress().position).toBeGreaterThanOrEqual(
+                Number(value)
+              )
+              break
+            case 'positionAtMost':
+              expect(player.getProgress().position).toBeLessThanOrEqual(
+                Number(value)
+              )
               break
             case 'position':
               expect(

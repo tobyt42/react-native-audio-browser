@@ -64,38 +64,88 @@ class LoopRangeCaseTest {
           if (method.name == "onLoopRangeChanged") changes++
           if (method.returnType == Boolean::class.javaPrimitiveType) false else null
         } as Callbacks
-      player.exoPlayer.setMediaItems(listOf(TrackFactory.toMedia3(TestFixtures.track(src = src))))
-      player.exoPlayer.prepare()
-      until("ready") { player.exoPlayer.playbackState == androidx.media3.common.Player.STATE_READY }
+      player.exoPlayer.clearMediaItems()
+      if (case["track"] !is JsonNull) {
+        val live = case["track"]?.jsonObject?.get("live")?.jsonPrimitive?.boolean
+        player.exoPlayer.setMediaItems(
+          listOf(TrackFactory.toMedia3(TestFixtures.track(src = src, live = live)))
+        )
+      }
+      if (case["track"] !is JsonNull && case["durationKnown"]?.jsonPrimitive?.boolean != false) {
+        player.exoPlayer.prepare()
+        until("ready") {
+          player.exoPlayer.playbackState == androidx.media3.common.Player.STATE_READY
+        }
+      }
       for (element in case.getValue("steps").jsonArray) {
         val step = element.jsonObject
         var cleared: Boolean? = null
-        when (step.getValue("action").jsonPrimitive.content) {
-          "set" -> {
-            val r = step.getValue("range").jsonObject
-            player.setLoopRange(
-              LoopRange(
-                r.getValue("start").jsonPrimitive.double,
-                r.getValue("end").jsonPrimitive.double,
+        var caughtError: Exception? = null
+        try {
+          when (step.getValue("action").jsonPrimitive.content) {
+            "set" -> {
+              val r = step.getValue("range").jsonObject
+              player.setLoopRange(
+                LoopRange(
+                  r.getValue("start").jsonPrimitive.double,
+                  r.getValue("end").jsonPrimitive.double,
+                )
               )
-            )
+            }
+            "clear" -> cleared = player.clearLoopRange()
+            "seek" -> {
+              player.exoPlayer.seekTo(
+                (step.getValue("position").jsonPrimitive.double * 1000).toLong()
+              )
+              settle()
+            }
+            "play" -> {
+              player.play()
+              until("playing") { player.exoPlayer.isPlaying }
+            }
+            "advanceToLoop" -> {
+              var previous = player.exoPlayer.currentPosition
+              var looped = false
+              repeat((step.getValue("seconds").jsonPrimitive.double * 100).toInt()) {
+                if (!looped) {
+                  advance(0.01)
+                  val position = player.exoPlayer.currentPosition
+                  if (position < previous - 1) looped = true
+                  previous = position
+                }
+              }
+              assertTrue(name + ": playback must loop", looped)
+            }
+            "prepare" -> {
+              player.exoPlayer.prepare()
+              until("ready") {
+                player.exoPlayer.playbackState == androidx.media3.common.Player.STATE_READY
+              }
+            }
+            "advance" -> advance(step.getValue("seconds").jsonPrimitive.double)
+            else -> error("$name: unknown action $step")
           }
-          "clear" -> cleared = player.clearLoopRange()
-          "seek" -> {
-            player.exoPlayer.seekTo(
-              (step.getValue("position").jsonPrimitive.double * 1000).toLong()
-            )
-            settle()
-          }
-          "play" -> {
-            player.play()
-            until("playing") { player.exoPlayer.isPlaying }
-          }
-          "advance" -> advance(step.getValue("seconds").jsonPrimitive.double)
-          else -> error("$name: unknown action $step")
+        } catch (error: Exception) {
+          caughtError = error
         }
+        if (step["expect"]?.jsonObject?.containsKey("error") != true) assertNull(name, caughtError)
         step["expect"]?.jsonObject?.forEach { (key, value) ->
           when (key) {
+            "error" ->
+              assertTrue(
+                name + ": " + caughtError?.message,
+                caughtError?.message?.contains(value.jsonPrimitive.content) == true,
+              )
+            "positionAtLeast" ->
+              assertTrue(
+                name,
+                player.exoPlayer.currentPosition / 1000.0 >= value.jsonPrimitive.double,
+              )
+            "positionAtMost" ->
+              assertTrue(
+                name,
+                player.exoPlayer.currentPosition / 1000.0 <= value.jsonPrimitive.double,
+              )
             "position" ->
               assertEquals(
                 name,

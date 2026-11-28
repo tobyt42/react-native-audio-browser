@@ -190,9 +190,9 @@ export class Player {
       this.onError(errorEvent.detail)
     })
 
-    element.addEventListener('ended', () =>
-      this.dispatch({ type: 'trackEndedNaturally' })
-    )
+    element.addEventListener('ended', () => {
+      if (!this.checkLoopRange()) this.dispatch({ type: 'trackEndedNaturally' })
+    })
     element.addEventListener('playing', () =>
       this.dispatch({ type: 'playing' })
     )
@@ -652,6 +652,16 @@ export class Player {
   }
 
   public setLoopRange(range: LoopRange): void {
+    if (range.start < 0 || range.end < 0) {
+      throw new Error('Loop Range positions must not be negative')
+    }
+    if (!(range.start < range.end)) {
+      throw new Error('Loop Range start must be less than end')
+    }
+    if (!this.current) throw new Error('Loop Range requires an Active Track')
+    if (this.current.live) {
+      throw new Error('Loop Range is not available for a live Active Track')
+    }
     this.loopRange = { ...range }
     this.loopRangePosition = this.element?.currentTime ?? 0
     this.onLoopRangeChanged({ range: this.getLoopRange() })
@@ -670,20 +680,29 @@ export class Player {
     return true
   }
 
-  private checkLoopRange(): void {
+  private checkLoopRange(): boolean {
     const element = this.element
     const range = this.loopRange
-    if (!element || !range || !this.playWhenReady || this._isStopped) return
+    if (!element || !range || !this.playWhenReady || this._isStopped)
+      return false
+    const end =
+      Number.isFinite(element.duration) && element.duration > 0
+        ? Math.min(range.end, element.duration)
+        : range.end
     const position = element.currentTime
     if (
       !element.seeking &&
-      this.loopRangePosition < range.end &&
-      position >= range.end
+      range.start < end &&
+      this.loopRangePosition < end &&
+      position >= end
     ) {
       this.seekTo(range.start)
+      if (element.ended) this.play()
+      return true
     } else {
       this.loopRangePosition = position
     }
+    return false
   }
 
   private startLoopRangeFrames(): void {
