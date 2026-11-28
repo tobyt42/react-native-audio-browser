@@ -17,7 +17,8 @@ import org.robolectric.RuntimeEnvironment
 /** Offload skips the audio processors, so a Channel Mode other than stereo turns it off. */
 @RunWith(RobolectricTestRunner::class)
 class PlayerChannelModeOffloadTest {
-  private val player = Player(RuntimeEnvironment.getApplication()) { FakeChannelMixer() }
+  private val player =
+    Player(RuntimeEnvironment.getApplication(), createChannelMixer = ::FakeChannelMixer)
 
   // Not the defaults, so a match proves they are the setup's own.
   private val offload =

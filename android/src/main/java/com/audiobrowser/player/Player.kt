@@ -31,6 +31,7 @@ import com.audiobrowser.browser.unattributedArtworkSource
 import com.audiobrowser.cast.createCastRemote
 import com.audiobrowser.extension.NumberExt.Companion.toSeconds
 import com.audiobrowser.extension.identity
+import com.audiobrowser.model.AudioOffloadOptions
 import com.audiobrowser.model.EngineOptionsStore
 import com.audiobrowser.model.PlayerSetupOptions
 import com.audiobrowser.model.PlayerUpdateOptions
@@ -122,23 +123,13 @@ private val LIVE_CONNECTION_STATES =
 class Player
 internal constructor(
   internal val context: Context,
-  castRemote: (Context, String?) -> RemotePlayback?,
-  sonosRemote: (Context, CoroutineScope) -> RemotePlayback,
+  castRemote: (Context, String?) -> RemotePlayback? = ::createCastRemote,
+  sonosRemote: (Context, CoroutineScope) -> RemotePlayback = ::SonosRemote,
   private val browserRegistrationTimeout: Duration = 10.seconds,
   remoteResolveContext: CoroutineContext = Dispatchers.IO,
   private val createChannelMixer: () -> ChannelMixer = ::ChannelModeAudioProcessor,
 ) {
   constructor(context: Context) : this(context, ::createCastRemote, ::SonosRemote)
-
-  internal constructor(
-    context: Context,
-    createChannelMixer: () -> ChannelMixer,
-  ) : this(context, ::createCastRemote, ::SonosRemote, createChannelMixer = createChannelMixer)
-
-  internal constructor(
-    context: Context,
-    browserRegistrationTimeout: Duration,
-  ) : this(context, ::createCastRemote, ::SonosRemote, browserRegistrationTimeout)
 
   val appKilledPlaybackBehavior: AppKilledPlaybackBehavior
     get() = options.appKilledPlaybackBehavior
@@ -497,12 +488,7 @@ internal constructor(
     set(value) {
       if (field == value) return
       field = value
-      applyChannelMode()
-      // After the mixer, so it is ready when the renderer comes back in PCM. A build takes the
-      // mode itself, so only an engine already built needs it.
-      if (::engineOptions.isInitialized) {
-        applyOffloadPreferences(exoPlayer, offloadPreferences(engineOptions.audioOffload, value))
-      }
+      if (::engineOptions.isInitialized) applyChannelMode(engineOptions.audioOffload)
       callbacks?.onChannelModeChanged(value)
     }
 
@@ -512,10 +498,13 @@ internal constructor(
   private lateinit var channelMixer: ChannelMixer
 
   /**
-   * Hands [channelMode] to the local engine. Not gated on [localEngine]: a remote never hears it.
+   * Hands [channelMode] to the local engine: its mixer, then its offload preferences from the
+   * setup's [audioOffload], so the mixer is ready when the renderer comes back in PCM. Not gated on
+   * [localEngine]: a remote never hears it.
    */
-  private fun applyChannelMode() {
-    if (::channelMixer.isInitialized) channelMixer.mode = channelMode
+  private fun applyChannelMode(audioOffload: AudioOffloadOptions?) {
+    channelMixer.mode = channelMode
+    applyOffloadPreferences(exoPlayer, offloadPreferences(audioOffload, channelMode))
   }
 
   var playbackSpeed: Float
@@ -739,14 +728,12 @@ internal constructor(
     }
 
     channelMixer = createChannelMixer()
-    applyChannelMode()
     val engine =
       buildPlayerEngine(
         context,
         setupOptions,
         cache,
         channelMixer,
-        channelMode,
         onLoadFailure = ::onLoadFailure,
         isCurrent = { it.mediaId == playingMediaId },
         resolveMediaConfig = { url, track -> browser?.getMediaRequestConfig(url, track) },
@@ -754,6 +741,8 @@ internal constructor(
     loadControl = engine.loadControl
     mediaFactory = engine.mediaFactory
     exoPlayer = engine.exoPlayer
+    // Before the carried playback is restored and prepared, so it starts in the mode.
+    applyChannelMode(setupOptions.audioOffload)
     exoPlayer.addListener(engineTrackChanges)
     // A reconnect the old loop held between connections: the engine is carried idle and unprepared.
     val heldIdle = retryLoop?.reconnecting == true && localEngine.isActive

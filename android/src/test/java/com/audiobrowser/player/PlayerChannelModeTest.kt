@@ -22,7 +22,10 @@ class PlayerChannelModeTest {
   /** Every mixer the Player built, one per engine: the last is the live one. */
   private val mixers = mutableListOf<FakeChannelMixer>()
   private val player =
-    Player(RuntimeEnvironment.getApplication()) { FakeChannelMixer().also { mixers.add(it) } }
+    Player(
+      RuntimeEnvironment.getApplication(),
+      createChannelMixer = { FakeChannelMixer().also { mixers.add(it) } },
+    )
   private val mixer: FakeChannelMixer
     get() = mixers.last()
 

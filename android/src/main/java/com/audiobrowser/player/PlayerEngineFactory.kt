@@ -5,7 +5,6 @@ import androidx.media3.common.AudioAttributes
 import androidx.media3.common.C
 import androidx.media3.common.MediaItem
 import androidx.media3.common.TrackSelectionParameters.AudioOffloadPreferences
-import androidx.media3.common.audio.AudioProcessor
 import androidx.media3.datasource.cache.SimpleCache
 import androidx.media3.exoplayer.DefaultRenderersFactory
 import androidx.media3.exoplayer.ExoPlayer
@@ -46,6 +45,24 @@ internal fun bufferConfig(options: PlayerSetupOptions): BufferConfig =
   )
 
 /**
+ * The default sink with [channelMixer] at the head of the default chain, so skip silence and speed
+ * still follow it. Float output stays off: with it on, the sink skips the app's processors for
+ * high-resolution PCM. With it off, the sink converts every linear PCM encoding (8-, 24- and
+ * 32-bit, float) to 16-bit ahead of the mixer, so the mixer sees only 16-bit. Encoded audio played
+ * through offload or passthrough skips every processor.
+ */
+internal fun channelModeAudioSink(
+  context: Context,
+  channelMixer: ChannelMixer,
+  enableAudioOutputPlaybackParams: Boolean = false,
+): AudioSink =
+  DefaultAudioSink.Builder(context)
+    .setEnableFloatOutput(false)
+    .setEnableAudioOutputPlaybackParameters(enableAudioOutputPlaybackParams)
+    .setAudioProcessors(arrayOf(channelMixer))
+    .build()
+
+/**
  * Constructs the load control, media factory and ExoPlayer for one `setup()` generation, and
  * nothing else: tearing down the previous engine and wiring listeners stay with [Player.setup]. The
  * lambdas run on ExoPlayer's background threads (playback and loader), never main, so they must
@@ -55,26 +72,18 @@ internal fun buildPlayerEngine(
   context: Context,
   options: PlayerSetupOptions,
   cache: SimpleCache?,
-  channelMixer: AudioProcessor,
-  channelMode: ChannelMode,
+  channelMixer: ChannelMixer,
   onLoadFailure: (exception: IOException, inPlace: Boolean) -> Unit,
   isCurrent: (MediaItem) -> Boolean,
   resolveMediaConfig: (url: String, track: Track) -> MediaRequestConfig?,
 ): PlayerEngine {
   val renderer =
     object : DefaultRenderersFactory(context) {
-      // The default sink, with the mixer at the head of the default chain: skip silence and speed
-      // still follow it. Float output stays off, as the chain is skipped for float.
       override fun buildAudioSink(
         context: Context,
         enableFloatOutput: Boolean,
         enableAudioOutputPlaybackParams: Boolean,
-      ): AudioSink =
-        DefaultAudioSink.Builder(context)
-          .setEnableFloatOutput(enableFloatOutput)
-          .setEnableAudioOutputPlaybackParameters(enableAudioOutputPlaybackParams)
-          .setAudioProcessors(arrayOf(channelMixer))
-          .build()
+      ): AudioSink = channelModeAudioSink(context, channelMixer, enableAudioOutputPlaybackParams)
     }
   renderer.setExtensionRendererMode(DefaultRenderersFactory.EXTENSION_RENDERER_MODE_PREFER)
 
@@ -112,7 +121,7 @@ internal fun buildPlayerEngine(
       .build()
 
   try {
-    configure(exoPlayer, options, channelMode)
+    configure(exoPlayer, options)
   } catch (e: Throwable) {
     exoPlayer.release()
     throw e
@@ -121,7 +130,7 @@ internal fun buildPlayerEngine(
   return PlayerEngine(loadControl, mediaFactory, exoPlayer)
 }
 
-private fun configure(exoPlayer: ExoPlayer, options: PlayerSetupOptions, channelMode: ChannelMode) {
+private fun configure(exoPlayer: ExoPlayer, options: PlayerSetupOptions) {
   exoPlayer.setAudioAttributes(
     AudioAttributes.Builder()
       .setUsage(C.USAGE_MEDIA)
@@ -129,13 +138,12 @@ private fun configure(exoPlayer: ExoPlayer, options: PlayerSetupOptions, channel
       .build(),
     true, // handle audio focus
   )
-
-  applyOffloadPreferences(exoPlayer, offloadPreferences(options.audioOffload, channelMode))
 }
 
 /**
- * The offload preferences for the setup's [setup] in [channelMode]. Offload skips the audio
- * processors, so the mixer would never run: offload stays off unless set up and in stereo.
+ * The offload preferences for the setup's [setup] in [channelMode]: the one offload rule. Offload
+ * skips the audio processors, so the mixer would never run: offload stays off unless set up and in
+ * stereo.
  */
 internal fun offloadPreferences(
   setup: AudioOffloadOptions?,
