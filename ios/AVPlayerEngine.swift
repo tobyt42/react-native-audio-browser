@@ -21,6 +21,8 @@ final class AVPlayerEngine: PlayerEngine {
   private var avPlayer = AVPlayer()
   private var playerObserver: PlayerObserver?
   private var itemObserver: ItemObserver?
+  private var playbackBoundaryObserver: Any?
+  private var playbackBoundaryIdentifier = 0
   private var rate: Float = 1
   private var skipAvailability = (canNext: false, canPrevious: false)
   private var icyCharset: String?
@@ -178,6 +180,7 @@ final class AVPlayerEngine: PlayerEngine {
   }
 
   func stopObservingItem() {
+    setPlaybackBoundary(at: nil, identifier: playbackBoundaryIdentifier + 1)
     itemObserver?.invalidate()
     itemObserver = nil
   }
@@ -185,6 +188,7 @@ final class AVPlayerEngine: PlayerEngine {
   var playerFailed: Bool { avPlayer.status == .failed }
 
   func recreate() {
+    setPlaybackBoundary(at: nil, identifier: playbackBoundaryIdentifier + 1)
     playerObserver?.invalidate()
     nowPlayingInfoController.unlinkPlayer()
     let volume = avPlayer.volume
@@ -227,6 +231,23 @@ final class AVPlayerEngine: PlayerEngine {
       to: CMTime(seconds: seconds, preferredTimescale: 1000), toleranceBefore: .zero, toleranceAfter: .zero,
     ) { finished in
       Task { @MainActor in completion(finished) }
+    }
+  }
+
+  func setPlaybackBoundary(at seconds: Double?, identifier: Int) {
+    if let playbackBoundaryObserver {
+      avPlayer.removeTimeObserver(playbackBoundaryObserver)
+      self.playbackBoundaryObserver = nil
+    }
+    playbackBoundaryIdentifier = identifier
+    guard let seconds else { return }
+    playbackBoundaryObserver = avPlayer.addBoundaryTimeObserver(
+      forTimes: [NSValue(time: CMTime(seconds: seconds, preferredTimescale: 1000))], queue: .main,
+    ) { [weak self] in
+      Task { @MainActor in
+        guard let self, playbackBoundaryIdentifier == identifier else { return }
+        onEvent?(.playbackBoundaryReached(identifier))
+      }
     }
   }
 
