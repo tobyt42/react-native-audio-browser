@@ -22,6 +22,8 @@ final class AVPlayerEngine: PlayerEngine {
   private var playerObserver: PlayerObserver?
   private var itemObserver: ItemObserver?
   private var rate: Float = 1
+  /// Shared by every item's tap, so a change reaches the playing item without a new audio mix.
+  private let channelModeSwitch = ChannelModeSwitch()
   private var skipAvailability = (canNext: false, canPrevious: false)
   private var icyCharset: String?
   private let bufferDuration: Double
@@ -151,8 +153,9 @@ final class AVPlayerEngine: PlayerEngine {
 
   // MARK: - Loading
 
-  func resolveAndLoad(src: String, track: Track, shortStartBuffer: Bool) {
+  func resolveAndLoad(src: String, track: Track, shortStartBuffer: Bool, channelMode: ChannelMode) {
     icyCharset = track.icyCharset
+    channelModeSwitch.mode = channelMode
     mediaLoader.resolveAndLoad(src: src, track: track, shortStartBuffer: shortStartBuffer)
   }
 
@@ -228,6 +231,10 @@ final class AVPlayerEngine: PlayerEngine {
     ) { finished in
       Task { @MainActor in completion(finished) }
     }
+  }
+
+  func setChannelMode(_ mode: ChannelMode) {
+    channelModeSwitch.mode = mode
   }
 
   func applyTimePitchAlgorithm() {
@@ -329,7 +336,11 @@ final class AVPlayerEngine: PlayerEngine {
 
   private func mediaLoaderDidEmit(_ event: MediaLoader.Event) {
     switch event {
-    case let .prepared(item):
+    case let .prepared(item, audioTrack):
+      // Without an audio track (HLS) the item plays unchanged: AVPlayer gives a tap no HLS audio (ADR 0016).
+      if let audioTrack {
+        item.audioMix = ChannelModeTap.audioMix(for: audioTrack, modeSwitch: channelModeSwitch)
+      }
       nowPlayingInfoController.prepareItem(item)
       avPlayer.replaceCurrentItem(with: item)
       itemObserver?.invalidate()
