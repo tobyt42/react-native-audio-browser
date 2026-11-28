@@ -193,10 +193,11 @@ final class Player {
   }
 
   /// The Channel Mode. Held here, not on the engine, so it stays through track and queue changes,
-  /// stop and clear; the engine is where it will be applied (ADR 0016). Stored and reported only.
+  /// stop and clear; the engine applies it to the audio (ADR 0016).
   var channelMode: ChannelMode = .stereo {
     didSet {
       guard channelMode != oldValue else { return }
+      engine.setChannelMode(channelMode)
       callbacks?.playerDidChangeChannelMode(ChannelModeChangedEvent(mode: channelMode))
     }
   }
@@ -968,7 +969,7 @@ final class Player {
     if loadingOnPlay, !toPlay { return parkForReloadOnPlay() }
     connectionItemPrepared = false
     retry.connectionStarted()
-    engine.resolveAndLoad(src: src, track: track, shortStartBuffer: shortStartBuffer)
+    engine.resolveAndLoad(src: src, track: track, shortStartBuffer: shortStartBuffer, channelMode: channelMode)
   }
 
   /// The caller's retry: reloads now, resuming where it was, in place of any retry pending. A parked

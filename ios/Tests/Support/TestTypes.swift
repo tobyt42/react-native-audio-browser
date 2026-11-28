@@ -70,8 +70,11 @@ final class MockPlayerEngine: PlayerEngine {
   /// Pauses and carrier swaps, in the order the Player called them.
   var pauseAndCarrierOrder: [ItemCall] = []
 
-  func resolveAndLoad(src: String, track _: Track, shortStartBuffer: Bool) {
+  /// The Channel Mode each load was given, in order.
+  var loadChannelModes: [ChannelMode] = []
+  func resolveAndLoad(src: String, track _: Track, shortStartBuffer: Bool, channelMode: ChannelMode) {
     resolveAndLoadCalls.append(src)
+    loadChannelModes.append(channelMode)
     shortStartBufferRequests.append(shortStartBuffer)
     carrierAtLoad.append(itemIsCarrier)
   }
@@ -128,6 +131,8 @@ final class MockPlayerEngine: PlayerEngine {
   }
 
   func setRate(_ rate: Float, playing: Bool) { rates.append((rate, playing)) }
+  var channelModeCalls: [ChannelMode] = []
+  func setChannelMode(_ mode: ChannelMode) { channelModeCalls.append(mode) }
   private var seeksInFlight: [@MainActor (Bool) -> Void] = []
 
   func seek(to seconds: Double, completion: @escaping @MainActor (Bool) -> Void) {
