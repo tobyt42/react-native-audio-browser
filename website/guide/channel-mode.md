@@ -40,6 +40,16 @@ track starts, when you replace the queue, and through `stop()` and `reset()`.
 On Android and iOS, call it after `setupPlayer` resolves: a call before that
 is ignored and `getChannelMode()` returns `'stereo'`.
 
+## Where it applies
+
+The mode applies only to playback on the device. Android Auto plays on the
+phone, so the mode applies there too.
+
+A [Remote Output](/guide/audio-output#remote-outputs-android) (Cast, Sonos)
+plays the source unchanged. While one plays, the player keeps the mode and
+`getChannelMode()` still returns it, and it applies again as soon as playback
+returns to the phone. No API reports whether the mode currently applies.
+
 ## Keeping a control in sync
 
 [`useChannelMode()`](/api/features/playback/#usechannelmode) returns the
