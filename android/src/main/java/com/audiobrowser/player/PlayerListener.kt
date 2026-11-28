@@ -102,6 +102,7 @@ class PlayerListener(private val player: Player) : MediaPlayer.Listener {
   }
 
   override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
+    if (reason != MediaPlayer.MEDIA_ITEM_TRANSITION_REASON_REPEAT) player.clearLoopRange()
     val lastPosition = player.oldPosition.toSeconds()
     val event =
       PlaybackActiveTrackChangedEvent(

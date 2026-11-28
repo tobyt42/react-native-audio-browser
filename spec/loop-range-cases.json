@@ -1,5 +1,5 @@
 {
-  "about": "Loop Range Player conformance cases for Android, iOS and web. Each case starts with a paused, non-live Active Track of duration 30 seconds at position 0, repeat off, no sleep timer and progress events disabled. All positions and durations are seconds. Steps are public actions: set(range), clear, seek(position), play, advance(seconds). advance drives real playback on Android, engine boundary events on iOS and media element position events on web. Optional expect fields assert observable state after the action: range (null means none), position (within 0.25 seconds), changes (cumulative Loop Range change event count), cleared (clear return value). Every runner must reject unknown actions. platforms, if present, limits a case to those runners. Cases may set track:null (none), track:{live:true}, or durationKnown:false (prepare resolves duration). prepare makes the current item ready. advanceToLoop(seconds) plays for at most that many seconds until observing a backward position jump, then asserts at the loop start; it tolerates engine seek/rebuffer latency. expect.error is a substring of the thrown message, and rejected sets leave state unchanged. positionAtLeast/positionAtMost bound a position when native published clocks have coarse cadence.",
+  "about": "Loop Range Player conformance cases for Android, iOS and web. Each case starts with a paused, non-live Active Track of duration 30 seconds at position 0, repeat off, no sleep timer and progress events disabled. All positions and durations are seconds. Steps are public actions: set(range), clear, seek(position), play, advance(seconds). advance drives real playback on Android, engine boundary events on iOS and media element position events on web. Optional expect fields assert observable state after the action: range (null means none), position (within 0.25 seconds), changes (cumulative Loop Range change event count), cleared (clear return value). Every runner must reject unknown actions. platforms, if present, limits a case to those runners. Cases may set track:null (none), track:{live:true}, or durationKnown:false (prepare resolves duration). prepare makes the current item ready. advanceToLoop(seconds) plays for at most that many seconds until observing a backward position jump, then asserts at the loop start; it tolerates engine seek/rebuffer latency. expect.error is a substring of the thrown message, and rejected sets leave state unchanged. positionAtLeast/positionAtMost bound a position when native published clocks have coarse cadence. Lifecycle actions queue(tracks, index), next, previous, skip(index), loadTrack(trackId), endTrack and restore drive queue changes. Track IDs select 30-second fixture Tracks. activeTrack checks the Active Track ID. Restore cases run only on native platforms, because web has no Restore. favorite restamps the Active Track favorite metadata without changing its identity.",
   "cases": [
     {
       "name": "playback loops without progress events and keeps looping",
@@ -405,6 +405,276 @@
             "changes": 1,
             "positionAtLeast": 29.5,
             "positionAtMost": 31
+          }
+        }
+      ]
+    },
+    {
+      "name": "moving to the next Active Track clears the Loop Range once",
+      "steps": [
+        {
+          "action": "queue",
+          "tracks": ["a", "b"],
+          "index": 0
+        },
+        {
+          "action": "set",
+          "range": {
+            "start": 1,
+            "end": 2
+          }
+        },
+        {
+          "action": "next",
+          "expect": {
+            "range": null,
+            "changes": 2,
+            "activeTrack": "b"
+          }
+        }
+      ]
+    },
+    {
+      "name": "moving to the previous Active Track clears the Loop Range once",
+      "steps": [
+        {
+          "action": "queue",
+          "tracks": ["a", "b"],
+          "index": 1
+        },
+        {
+          "action": "set",
+          "range": {
+            "start": 1,
+            "end": 2
+          }
+        },
+        {
+          "action": "previous",
+          "expect": {
+            "range": null,
+            "changes": 2,
+            "activeTrack": "a"
+          }
+        }
+      ]
+    },
+    {
+      "name": "skipping to another index clears the Loop Range once",
+      "steps": [
+        {
+          "action": "queue",
+          "tracks": ["a", "b", "c"],
+          "index": 0
+        },
+        {
+          "action": "set",
+          "range": {
+            "start": 1,
+            "end": 2
+          }
+        },
+        {
+          "action": "skip",
+          "index": 2,
+          "expect": {
+            "range": null,
+            "changes": 2,
+            "activeTrack": "c"
+          }
+        }
+      ]
+    },
+    {
+      "name": "replacing the queue clears the Loop Range even with the same track",
+      "steps": [
+        {
+          "action": "queue",
+          "tracks": ["a"],
+          "index": 0
+        },
+        {
+          "action": "set",
+          "range": {
+            "start": 1,
+            "end": 2
+          }
+        },
+        {
+          "action": "queue",
+          "tracks": ["a"],
+          "index": 0,
+          "expect": {
+            "range": null,
+            "changes": 2,
+            "activeTrack": "a"
+          }
+        }
+      ]
+    },
+    {
+      "name": "an empty replacement queue clears the Loop Range once",
+      "steps": [
+        {
+          "action": "queue",
+          "tracks": ["a"],
+          "index": 0
+        },
+        {
+          "action": "set",
+          "range": {
+            "start": 1,
+            "end": 2
+          }
+        },
+        {
+          "action": "queue",
+          "tracks": [],
+          "expect": {
+            "range": null,
+            "changes": 2,
+            "activeTrack": null
+          }
+        }
+      ]
+    },
+    {
+      "name": "loading another Active Track clears the Loop Range once",
+      "steps": [
+        {
+          "action": "queue",
+          "tracks": ["a"],
+          "index": 0
+        },
+        {
+          "action": "set",
+          "range": {
+            "start": 1,
+            "end": 2
+          }
+        },
+        {
+          "action": "loadTrack",
+          "trackId": "b",
+          "expect": {
+            "range": null,
+            "changes": 2,
+            "activeTrack": "b"
+          }
+        }
+      ]
+    },
+    {
+      "name": "a natural advance after seeking beyond the Loop Range clears it once",
+      "steps": [
+        {
+          "action": "queue",
+          "tracks": ["a", "b"],
+          "index": 0
+        },
+        {
+          "action": "set",
+          "range": {
+            "start": 1,
+            "end": 2
+          }
+        },
+        {
+          "action": "seek",
+          "position": 29.5
+        },
+        {
+          "action": "play"
+        },
+        {
+          "action": "endTrack",
+          "expect": {
+            "range": null,
+            "changes": 2,
+            "activeTrack": "b"
+          }
+        }
+      ]
+    },
+    {
+      "name": "Restore starts without a Loop Range and emits one clear",
+      "platforms": ["android", "ios"],
+      "steps": [
+        {
+          "action": "queue",
+          "tracks": ["a", "b"],
+          "index": 0
+        },
+        {
+          "action": "set",
+          "range": {
+            "start": 1,
+            "end": 2
+          }
+        },
+        {
+          "action": "restore",
+          "expect": {
+            "range": null,
+            "changes": 2,
+            "activeTrack": "a"
+          }
+        }
+      ]
+    },
+    {
+      "name": "skipping to the same Active Track keeps its Loop Range",
+      "steps": [
+        {
+          "action": "queue",
+          "tracks": ["a", "b"],
+          "index": 0
+        },
+        {
+          "action": "set",
+          "range": {
+            "start": 1,
+            "end": 2
+          }
+        },
+        {
+          "action": "skip",
+          "index": 0,
+          "expect": {
+            "range": {
+              "start": 1,
+              "end": 2
+            },
+            "changes": 1,
+            "activeTrack": "a"
+          }
+        }
+      ]
+    },
+    {
+      "name": "a metadata restamp keeps the Loop Range and does not emit a clear",
+      "steps": [
+        {
+          "action": "queue",
+          "tracks": ["a"],
+          "index": 0
+        },
+        {
+          "action": "set",
+          "range": {
+            "start": 1,
+            "end": 2
+          }
+        },
+        {
+          "action": "favorite",
+          "expect": {
+            "range": {
+              "start": 1,
+              "end": 2
+            },
+            "changes": 1,
+            "activeTrack": "a"
           }
         }
       ]

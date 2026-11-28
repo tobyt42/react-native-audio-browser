@@ -762,6 +762,7 @@ final class Player {
   /// waits for it (no flash at 0) and the snapshot saved on the way records it.
   func handleCurrentTrackChanged(startingAt start: TimeInterval? = nil, loadingOnPlay: Bool = false) {
     defer { pushSkipAvailability() }
+    clearLoopRange()
     sleepTimerManager.onTrackChanged()
 
     // Read before the new Load replaces the one it belongs to.
