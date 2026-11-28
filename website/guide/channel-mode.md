@@ -18,17 +18,30 @@ A [`ChannelMode`](/api/features/playback/#channelmode) is one of three values:
 | `'right'`  | Only the right channel, in both ears as centred mono. |
 
 A mono source plays the same in every mode. A source with more than two
-channels uses its first two as left and right on Android and iOS; on web it is
-first mixed down to stereo.
+channels uses its first two as left and right: `'left'` and `'right'` play
+only the chosen one of those two, in both ears, and its other channels are
+silent. `'stereo'` plays it unchanged.
 
 On web the mode applies only when the app opts in at setup. See [Web](#web).
 
 ::: warning HLS on iOS
 On iOS, an HLS source (`.m3u8`) ignores Channel Mode and always plays in
 stereo: AVPlayer does not let an app process HLS audio. The mode stays set
-and applies again when a progressive file (mp3, m4a) plays. Android applies
-it to HLS too.
+and applies again when a progressive file (mp3, m4a) plays.
 :::
+
+### Audio formats
+
+The mode applies to audio the device decodes. Audio it does not decode plays
+unchanged:
+
+- **Android:** the player decodes to PCM, and every linear PCM format (8-,
+  16-, 24- and 32-bit integer, and float) reaches Channel Mode. Encoded audio
+  the device sends on undecoded, such as Dolby (AC-3, E-AC-3) passed through
+  to an HDMI receiver, plays unchanged.
+- **iOS:** the mode applies to 32-bit float audio with one buffer per
+  channel. If AVPlayer hands the library's audio tap any other format, the
+  source plays unchanged.
 
 ## Setting the mode
 
@@ -47,8 +60,9 @@ getChannelMode() // 'left'
 The mode is a setting of the player, not of a track. It stays when the next
 track starts, when you replace the queue, and through `stop()` and `reset()`.
 
-On Android and iOS, call it after `setupPlayer` resolves: a call before that
-is ignored and `getChannelMode()` returns `'stereo'`.
+You can set it before `setupPlayer` too, on every platform: `getChannelMode()`
+returns it and `onChannelModeChanged` reports it at once, and the player
+plays in it from setup on.
 
 ## Where it applies
 
@@ -68,9 +82,8 @@ mode is `'left'` or `'right'`, the player turns
 returns to `'stereo'`, the offload preferences from setup apply again. Without
 `audioOffload` in setup, Channel Mode never turns offload on.
 
-Switching mode while offload is on can cause a short gap in playback while the
-player moves the audio between the hardware decoder and the processing path.
-The position is kept.
+Switching between `'stereo'` and another mode while offload is in use makes
+the player choose its audio tracks again, so the switch may not be seamless.
 
 ## Web
 
@@ -139,9 +152,9 @@ const unsubscribe = onChannelModeChanged.addListener(({ mode }) => {
 
 The library does not save the mode, and restoring a playback session does not
 change it. If your app wants the choice to survive a relaunch, save it
-yourself and set it again after `setupPlayer`:
+yourself and set it again at launch:
 
 ```ts
-await setupPlayer()
 setChannelMode(await loadSavedChannelMode())
+await setupPlayer()
 ```
