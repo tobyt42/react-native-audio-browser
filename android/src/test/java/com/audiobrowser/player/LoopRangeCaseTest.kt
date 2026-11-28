@@ -9,6 +9,7 @@ import com.audiobrowser.model.PlayerSetupOptions
 import com.audiobrowser.silentWavUri
 import com.audiobrowser.util.TrackFactory
 import com.margelo.nitro.audiobrowser.LoopRange
+import com.margelo.nitro.audiobrowser.RepeatMode
 import java.lang.reflect.Proxy
 import java.time.Duration
 import kotlinx.serialization.json.*
@@ -67,10 +68,58 @@ class LoopRangeCaseTest {
       player.exoPlayer.setMediaItems(listOf(TrackFactory.toMedia3(TestFixtures.track(src = src))))
       player.exoPlayer.prepare()
       until("ready") { player.exoPlayer.playbackState == androidx.media3.common.Player.STATE_READY }
+      fun track(id: String) = TestFixtures.track(id = id, src = src)
       for (element in case.getValue("steps").jsonArray) {
         val step = element.jsonObject
         var cleared: Boolean? = null
         when (step.getValue("action").jsonPrimitive.content) {
+          "queue" -> {
+            player.setQueue(
+              step
+                .getValue("tracks")
+                .jsonArray
+                .map { track(it.jsonPrimitive.content) }
+                .toTypedArray(),
+              step["index"]?.jsonPrimitive?.int ?: 0,
+            )
+            settle()
+          }
+          "next" -> {
+            player.next()
+            settle()
+          }
+          "previous" -> {
+            player.previous()
+            settle()
+          }
+          "skip" -> {
+            player.skipTo(step.getValue("index").jsonPrimitive.int)
+            settle()
+          }
+          "loadTrack" -> {
+            player.load(track(step.getValue("trackId").jsonPrimitive.content))
+            settle()
+          }
+          "endTrack" -> advance(1.6)
+          "restore" -> {
+            player.restore(
+              PlaybackStateStore.PersistedState(
+                track = checkNotNull(player.currentTrack),
+                positionMs = 0,
+                repeatMode = RepeatMode.OFF,
+                shuffleEnabled = false,
+                playbackSpeed = 1f,
+                queue = player.tracks.toList(),
+                queueIndex = player.currentIndex,
+              ),
+              null,
+            )
+            settle()
+          }
+          "favorite" -> {
+            player.setActiveTrackFavorited(true)
+            settle()
+          }
           "set" -> {
             val r = step.getValue("range").jsonObject
             player.setLoopRange(
@@ -96,6 +145,12 @@ class LoopRangeCaseTest {
         }
         step["expect"]?.jsonObject?.forEach { (key, value) ->
           when (key) {
+            "activeTrack" ->
+              assertEquals(
+                name,
+                if (value is JsonNull) null else value.jsonPrimitive.content,
+                player.currentTrack?.id,
+              )
             "position" ->
               assertEquals(
                 name,

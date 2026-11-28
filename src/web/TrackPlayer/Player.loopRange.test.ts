@@ -4,10 +4,10 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { LoopRange } from '../../features/loopRange'
 import type { Track } from '../../types'
 import cases from '../../../spec/loop-range-cases.json'
-import '../__tests__/lifecycleHarness'
-import { Player } from './Player'
+import { FakeShakaPlayer } from '../__tests__/lifecycleHarness'
+import { NativeAudioBrowser } from '../NativeAudioBrowser'
 
-class TestPlayer extends Player {
+class TestPlayer extends NativeAudioBrowser {
   async setup(): Promise<void> {
     await this.setupPlayer({})
     const element = this.requireElement()
@@ -21,7 +21,20 @@ class TestPlayer extends Player {
       return Promise.resolve()
     }
     element.pause = () => element.dispatchEvent(new Event('pause'))
-    this.current = { src: 'https://example.com/track.mp3' } as Track
+    this.load(this.track('a'))
+    await this.completeLoad()
+  }
+
+  track(id: string): Track {
+    return { id, title: id, src: `https://example.com/${id}.mp3` }
+  }
+
+  async completeLoad(): Promise<void> {
+    for (let i = 0; i < 20; i++) await Promise.resolve()
+    const shaka = this.requirePlayer() as unknown as FakeShakaPlayer
+    shaka.emit('loaded')
+    shaka.finishLoad()
+    for (let i = 0; i < 20; i++) await Promise.resolve()
   }
 
   advance(seconds: number, event = 'timeupdate'): void {
@@ -30,6 +43,10 @@ class TestPlayer extends Player {
       this.requireElement().dispatchEvent(new Event(event))
       vi.advanceTimersByTime(10)
     }
+  }
+
+  endTrack(): void {
+    this.requireElement().dispatchEvent(new Event('ended'))
   }
 
   advanceWithoutEvents(seconds: number): void {
@@ -67,17 +84,50 @@ describe('Loop Range shared conformance', () => {
   })
 
   for (const scenario of cases.cases) {
-    it(scenario.name, () => {
+    if (
+      'platforms' in scenario &&
+      scenario.platforms &&
+      !scenario.platforms.includes('web')
+    )
+      continue
+    it(scenario.name, async () => {
       for (const step of scenario.steps) {
         const action = step as {
           action: string
           range?: LoopRange
           position?: number
           seconds?: number
+          tracks?: string[]
+          index?: number
+          trackId?: string
           expect?: Record<string, unknown>
         }
         let cleared: boolean | undefined
         switch (action.action) {
+          case 'queue':
+            player.setQueue(
+              action.tracks!.map((id) => player.track(id)),
+              action.index ?? 0
+            )
+            break
+          case 'next':
+            player.skipToNext()
+            break
+          case 'previous':
+            player.skipToPrevious()
+            break
+          case 'skip':
+            player.skip(action.index!)
+            break
+          case 'loadTrack':
+            player.load(player.track(action.trackId!))
+            break
+          case 'endTrack':
+            player.endTrack()
+            break
+          case 'favorite':
+            player.setActiveTrackFavorited(true)
+            break
           case 'set':
             player.setLoopRange(action.range!)
             break
@@ -96,8 +146,22 @@ describe('Loop Range shared conformance', () => {
           default:
             throw new Error(`Unknown Loop Range action: ${action.action}`)
         }
+        if (
+          [
+            'queue',
+            'next',
+            'previous',
+            'skip',
+            'loadTrack',
+            'endTrack'
+          ].includes(action.action)
+        )
+          await player.completeLoad()
         for (const [key, value] of Object.entries(action.expect ?? {})) {
           switch (key) {
+            case 'activeTrack':
+              expect(player.getActiveTrack()?.id).toBe(value ?? undefined)
+              break
             case 'range':
               expect(player.getLoopRange()).toEqual(value ?? undefined)
               break

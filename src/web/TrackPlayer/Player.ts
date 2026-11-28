@@ -378,6 +378,7 @@ export class Player {
     // from the queue, so a failed load is still the active track there and its
     // error has somewhere to show. `getActiveTrackIndex()` already reported the
     // queue's index either way; this makes the pair agree.
+    if (this.current !== track) this.clearLoopRange()
     this.current = track
     // Only a re-prepare carries the remembered position, and `reprepare()`
     // has already read it by now.

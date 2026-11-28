@@ -757,6 +757,7 @@ export class NativeAudioBrowser
     // resets on a track change would have its UI wiped by every retry. The
     // `lastTrack === track` payload was the tell.
     const isTransition = this.current !== track
+    if (isTransition) this.clearLoopRange()
 
     // `current` first, so `getActiveTrack()` already reads the new track inside
     // a handler and so `getNowPlaying()` publishes the new track's metadata. It
@@ -1114,6 +1115,7 @@ export class NativeAudioBrowser
 
   // MARK: Queue management
   setQueue(tracks: Track[], startIndex?: number, startPosition?: number): void {
+    this.clearLoopRange()
     this.stop()
     // Clear stale references from previous queue
     this.current = undefined
