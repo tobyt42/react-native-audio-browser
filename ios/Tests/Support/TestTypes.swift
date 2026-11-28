@@ -138,6 +138,7 @@ final class MockPlayerEngine: PlayerEngine {
     channelMode = mode
     channelModeCalls.append(mode)
   }
+
   private var seeksInFlight: [@MainActor (Bool) -> Void] = []
 
   func seek(to seconds: Double, completion: @escaping @MainActor (Bool) -> Void) {

@@ -9,7 +9,9 @@ struct ChannelModeTapTests {
   private func apply(_ mode: ChannelMode, to channels: [[Float]]) -> [[Float]] {
     let list = AudioBufferList.allocate(maximumBuffers: channels.count)
     defer {
-      for buffer in list { buffer.mData?.deallocate() }
+      for buffer in list {
+        buffer.mData?.deallocate()
+      }
       free(list.unsafeMutablePointer)
     }
     for (index, samples) in channels.enumerated() {
