@@ -1,6 +1,6 @@
 # A Loop Range seeks back rather than clipping the media item
 
-**Status:** proposed.
+**Status:** accepted.
 
 A **Loop Range** goes back to its start by seeking when playback reaches its end: a position message on Android, a boundary time observer on iOS, a position check on web. We do not clip the media item (Media3's `ClippingConfiguration` with repeat-one, iOS's `AVPlayerLooper` with a time range), although clipping is the obvious way to loop a section and is gapless.
 
