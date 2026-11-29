@@ -18,6 +18,7 @@ import com.audiobrowser.util.artworkOf
 import com.audiobrowser.util.awaitCancellable
 import com.audiobrowser.util.awaitJsPromise
 import com.audiobrowser.util.awaitNested
+import com.audiobrowser.util.awaitNestedOrTimeout
 import com.audiobrowser.util.awaitOrTimeout
 import com.margelo.nitro.audiobrowser.ArtworkRequestConfig
 import com.margelo.nitro.audiobrowser.BrowserSourceCallbackParam
@@ -106,6 +107,7 @@ class BrowserManager(
 
   // Keyed by id, path and src (see cacheTrack), so one track takes up to three entries.
   private val trackCache = LruCache<String, Track>(3000)
+  private val trackCacheLock = Any()
 
   private val pageScope = CoroutineScope(SupervisorJob() + pageContext)
   private val contentCache =
@@ -151,29 +153,16 @@ class BrowserManager(
       onArtworkRegistriesCleared?.invoke()
     }
 
-  // Request/browse resolver layers, resolved once per generation and merged per request. The
+  // Request/browse resolver layers, each resolved once per generation and merged per request. The
   // generation moves on a new config or clearContentCache (invalidateAllContent).
-  private var layerGeneration = 0
-  private var resolvedLayerGeneration = -1
-  private var resolvedRequestLayer: TransformableRequestConfig? = null
-  private var resolvedBrowseLayer: TransformableRequestConfig? = null
+  @Volatile private var layerGeneration = 0
+  private val requestLayer = ResolvedLayer({ config.request }, { config.requestResolver })
+  private val browseLayer = ResolvedLayer({ config.browse }, { config.browseResolver })
 
   // Cached on the same generation, but resolved lazily: only a browse that appends a "view more"
   // row asks for it.
   private var resolvedViewMoreTitleGeneration = -1
   private var resolvedViewMoreTitle = DEFAULT_VIEW_MORE_TITLE
-
-  internal val layerGenerationForTest: Int
-    get() = layerGeneration
-
-  internal val resolvedLayerGenerationForTest: Int
-    get() = resolvedLayerGeneration
-
-  internal val resolvedRequestLayerForTest: TransformableRequestConfig?
-    get() = resolvedRequestLayer
-
-  internal val resolvedBrowseLayerForTest: TransformableRequestConfig?
-    get() = resolvedBrowseLayer
 
   /**
    * Maps produced artwork URIs back to the track and config that made them, so display-time loading
@@ -218,9 +207,12 @@ class BrowserManager(
     synchronized(cacheLock) {
       contentCache.update { page -> change.restamp(page) { change.restampStamped(it) } }
     }
-    // Search results reach the track cache without a page in the content cache.
-    change.identities.forEach { identity ->
-      trackCache.get(identity)?.let { change.restampStamped(it) }?.let { cacheTrack(it) }
+    // Every cached key for a changed identity follows: bare id, src, and each list's contextual
+    // path.
+    synchronized(trackCacheLock) {
+      trackCache.snapshot().forEach { (key, track) ->
+        change.restampStamped(track)?.let { trackCache.put(key, it) }
+      }
     }
   }
 
@@ -234,6 +226,16 @@ class BrowserManager(
     if (track.identity == null) return track
 
     return track.copy(favorited = isFavorite(track))
+  }
+
+  /**
+   * [track] with the favorite state the favorite set holds for it now, where it carries one. Main
+   * thread only.
+   */
+  fun withCurrentFavorite(track: Track): Track {
+    if (!favoriteEnabled || track.favorited == null || track.identity == null) return track
+    val favorited = isFavorite(track)
+    return if (favorited == track.favorited) track else track.copy(favorited = favorited)
   }
 
   private fun isFavorite(track: Track): Boolean =
@@ -254,12 +256,14 @@ class BrowserManager(
 
   /** With [rekey] false, keeps a key that already names a track. */
   private fun cacheTrack(track: Track, rekey: Boolean = true) {
-    val put = { key: String ->
-      if (rekey || trackCache.get(key) == null) trackCache.put(key, track)
+    synchronized(trackCacheLock) {
+      val put = { key: String ->
+        if (rekey || trackCache.get(key) == null) trackCache.put(key, track)
+      }
+      track.id?.takeUnless { it.isBlank() }?.let(put)
+      track.path?.let(put)
+      track.src?.let(put)
     }
-    track.id?.takeUnless { it.isBlank() }?.let(put)
-    track.path?.let(put)
-    track.src?.let(put)
   }
 
   private fun cacheChildren(resolvedTrack: ResolvedTrack, rekey: Boolean = true) {
@@ -316,9 +320,9 @@ class BrowserManager(
   }
 
   /**
-   * The contextual path to expand a queue from, or null. A stable-id mediaId resolves through the
-   * track cache to the container it was most recently browsed in: a legacy car controller
-   * round-trips only the mediaId, so the cache is what remembers which list the row came from.
+   * The contextual path to expand a queue from, or null. Browse rows carry their contextual path
+   * directly as `mediaId`; bare ids from a legacy controller or older session resolve through the
+   * track cache to the container they were most recently browsed in.
    */
   fun contextualPathFor(mediaId: String): String? {
     if (BrowserPathHelper.isContextual(mediaId)) return mediaId
@@ -330,32 +334,35 @@ class BrowserManager(
    */
   suspend fun trackFor(id: String): Track? = getCachedTrack(id) ?: findUncachedTrack(id)
 
+  private fun bareTrackId(mediaId: String): String? =
+    BrowserPathHelper.trackIdOf(mediaId).takeIf(BrowserPathHelper::isBareId)
+
   /**
-   * Whether [id] is `findTrack`'s alone to answer: a bare id while `findTrack` is set. Such an id
-   * is never browsed as a path.
+   * Whether [id] is `findTrack`'s alone to answer: a bare id, or a contextual path whose
+   * `__trackId` is one, while `findTrack` is set. Such an id is never browsed as a path.
    */
   fun answersOnlyByFindTrack(id: String): Boolean =
-    config.findTrack != null && BrowserPathHelper.isBareId(id)
+    config.findTrack != null && bareTrackId(id) != null
 
   private val findScope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
   private val findsInFlight = ConcurrentHashMap<String, Deferred<Track?>>()
 
   /**
-   * The playable track the consumer's `findTrack` answers for [id], carrying [id] as its own, and
-   * cached under [id] alone. Concurrent calls for one id share one `findTrack` call, which a
-   * caller's cancellation leaves running for the others. Null when [id] is a path or http(s) URL,
-   * or when `findTrack` is unset, answers nothing, answers a track without `src`, throws, or
-   * outruns [FALLBACK_TIMEOUT].
+   * The playable track the consumer's `findTrack` answers for [id] (bare or contextual
+   * `__trackId`), carrying that bare id as its own and cached under it alone. Concurrent calls for
+   * one id share one `findTrack` call, which a caller's cancellation leaves running for the others.
+   * Null when [id] is a non-contextual path or http(s) URL, or when `findTrack` is unset, answers
+   * nothing, answers a track without `src`, throws, or outruns [FALLBACK_TIMEOUT].
    */
   suspend fun findUncachedTrack(id: String): Track? {
-    if (!BrowserPathHelper.isBareId(id)) return null
+    val bareId = bareTrackId(id) ?: return null
     val findTrack = config.findTrack ?: return null
     val found =
       findsInFlight
-        .computeIfAbsent(id) {
+        .computeIfAbsent(bareId) {
           findScope
-            .async(start = CoroutineStart.LAZY) { find(findTrack, id) }
-            .also { lookup -> lookup.invokeOnCompletion { findsInFlight.remove(id, lookup) } }
+            .async(start = CoroutineStart.LAZY) { find(findTrack, bareId) }
+            .also { lookup -> lookup.invokeOnCompletion { findsInFlight.remove(bareId, lookup) } }
         }
         .await()
     return found?.let(::hydrateFavorite)
@@ -375,9 +382,9 @@ class BrowserManager(
       Timber.w("findTrack found no playable track for id='$id'")
       return null
     }
-    // A controller matches its now-playing row by the id it sent. Not under its path or src: a
-    // found track must not answer for a browse path it names.
-    return track.copy(id = id).also { trackCache.put(id, it) }
+    // Keep the requested bare id as the track's own (a legacy controller may replay by it). Not
+    // under its path or src: a found track must not answer for a browse path it names.
+    return track.copy(id = id).also { synchronized(trackCacheLock) { trackCache.put(id, it) } }
   }
 
   /**
@@ -411,10 +418,8 @@ class BrowserManager(
     val metadata = mediaItem.mediaMetadata
     return hydrateFavorite(
       Track(
-        // A mediaId distinct from the playable uri is the stable id; keeping it lets the car's
-        // now-playing row match.
-        id = mediaId.takeIf { it != fallbackSrc },
-        path = null,
+        id = BrowserPathHelper.trackIdOf(mediaId).takeIf { it != fallbackSrc },
+        path = mediaId.takeIf(BrowserPathHelper::isContextual),
         src = fallbackSrc,
         artwork = artworkOf(metadata.artworkUri?.toString()),
         artworkSource = null,
@@ -1187,36 +1192,40 @@ class BrowserManager(
     return resolvedTrack.flattenedChildren?.toTypedArray() ?: emptyArray()
   }
 
-  private suspend fun resolveLayer(
-    staticConfig: TransformableRequestConfig?,
-    resolver: Func_std__shared_ptr_Promise_std__shared_ptr_Promise_TransformableRequestConfig____?,
-  ): TransformableRequestConfig? {
-    if (resolver == null) return staticConfig
-    // The TS layer wraps the thunk in Promise.resolve: await the bridge promise, then the JS one.
-    return fromCallback { resolver.invoke().awaitNested() }
-  }
+  /**
+   * One resolver layer, cached apart from the other so a throwing browseResolver leaves the request
+   * layer to media, artwork and search. A resolver that throws caches nothing, so the next read
+   * retries.
+   */
+  private inner class ResolvedLayer(
+    private val staticConfig: () -> TransformableRequestConfig?,
+    private val resolver:
+      () -> Func_std__shared_ptr_Promise_std__shared_ptr_Promise_TransformableRequestConfig____?,
+  ) {
+    // One field, so a reader on another thread never pairs a generation with another's layer.
+    @Volatile private var cached: Pair<Int, TransformableRequestConfig?>? = null
 
-  // No in-flight dedupe: concurrent first requests may both resolve, which is harmless, and a
-  // resolver that throws caches nothing, so the next request retries.
-  internal suspend fun ensureLayersResolved() {
-    if (resolvedLayerGeneration == layerGeneration) return
-    val generation = layerGeneration
-    val req = resolveLayer(config.request, config.requestResolver)
-    val brw = resolveLayer(config.browse, config.browseResolver)
-    if (generation != layerGeneration) return
-    resolvedRequestLayer = req
-    resolvedBrowseLayer = brw
-    resolvedLayerGeneration = generation
+    suspend fun get(): TransformableRequestConfig? {
+      val current = layerGeneration
+      cached?.let { (generation, layer) -> if (generation == current) return layer }
+      val resolve = resolver()
+      // The TS layer wraps the thunk in Promise.resolve: await the bridge promise, then the JS one.
+      val resolved =
+        if (resolve == null) staticConfig()
+        else fromCallback { resolve.invoke().awaitNestedOrTimeout() }
+      if (current == layerGeneration) cached = current to resolved
+      return resolved
+    }
   }
 
   /**
    * The request layer for the current generation. Media URLs and artwork read it through here,
    * never `config.request`, which a resolver-only config leaves unset.
    */
-  internal suspend fun resolvedRequestConfig(): TransformableRequestConfig? {
-    ensureLayersResolved()
-    return resolvedRequestLayer
-  }
+  internal suspend fun resolvedRequestConfig(): TransformableRequestConfig? = requestLayer.get()
+
+  /** The browse layer for the current generation. */
+  internal suspend fun resolvedBrowseConfig(): TransformableRequestConfig? = browseLayer.get()
 
   /**
    * The title of the "view more" row appended to a pathed section where the header can't be tapped
@@ -1257,8 +1266,6 @@ class BrowserManager(
     params: Map<String, String>,
     initialQuery: Map<String, String>? = null,
   ): HttpClient.HttpRequest {
-    ensureLayersResolved()
-
     var merged =
       RequestConfig(
         method = null,
@@ -1270,7 +1277,7 @@ class BrowserManager(
         contentType = null,
         userAgent = null,
       )
-    resolvedRequestLayer?.let { merged = RequestConfigBuilder.mergeConfig(merged, it, params) }
+    resolvedRequestConfig()?.let { merged = RequestConfigBuilder.mergeConfig(merged, it, params) }
     if (!initialQuery.isNullOrEmpty()) {
       merged = merged.copy(query = (merged.query ?: emptyMap()) + initialQuery)
     }
@@ -1289,9 +1296,10 @@ class BrowserManager(
     routeParams: Map<String, String>,
   ): Fetched<ResolvedTrack> {
     return withContext(Dispatchers.IO) {
-      ensureLayersResolved()
+      // The request layer first, as on iOS and web: its resolver's error wins when both fail.
+      resolvedRequestConfig()
       // apiConfig is null for the implicit default.
-      val httpRequest = buildApiRequest(resolvedBrowseLayer, apiConfig, path, routeParams)
+      val httpRequest = buildApiRequest(resolvedBrowseConfig(), apiConfig, path, routeParams)
       val fetched =
         fetchJson<JsonResolvedTrack>(httpRequest, "a page") {
           // A browse page needs its title (BrowserSource); the tabs page does not.

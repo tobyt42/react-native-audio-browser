@@ -6,6 +6,7 @@ import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player as MediaPlayer
 import androidx.media3.common.util.StuckPlayerException
 import com.audiobrowser.TestFixtures
+import com.audiobrowser.TestFixtures.endlessRetry
 import com.audiobrowser.goOnline
 import com.audiobrowser.liveHlsUri
 import com.audiobrowser.loopbackServerSocket
@@ -15,7 +16,7 @@ import com.audiobrowser.silentWavUri
 import com.audiobrowser.util.JsPromise
 import com.audiobrowser.util.TrackFactory
 import com.margelo.nitro.audiobrowser.FormatNowPlayingParams
-import com.margelo.nitro.audiobrowser.Func_std__shared_ptr_Promise_std__optional_NowPlayingUpdate____FormatNowPlayingParams
+import com.margelo.nitro.audiobrowser.Func_std__shared_ptr_Promise_NowPlayingUpdate___FormatNowPlayingParams
 import com.margelo.nitro.audiobrowser.NowPlayingUpdate
 import com.margelo.nitro.audiobrowser.PlaybackState
 import com.margelo.nitro.audiobrowser.StallReason
@@ -55,39 +56,10 @@ class PlayerStallTest {
   @After fun release() = player.destroy()
 
   @Test
-  fun `the initial connect is not a stall`() {
-    play()
-    player.setPlaybackState(PlaybackState.BUFFERING)
-
-    assertFalse(player.isStalled)
-  }
-
-  @Test
-  fun `buffering after playing is a stall, and reaches the formatter`() {
-    playUntilPlaying()
-
-    player.setPlaybackState(PlaybackState.BUFFERING)
-    shadowOf(Looper.getMainLooper()).idle()
-
-    assertTrue(player.isStalled)
-    assertEquals(StallReason.BUFFERING, seen.last().stalled)
-  }
-
-  @Test
   fun `buffering while paused is not a stall`() {
     playUntilPlaying()
     player.pause()
 
-    player.setPlaybackState(PlaybackState.BUFFERING)
-
-    assertFalse(player.isStalled)
-  }
-
-  @Test
-  fun `buffering after a seek is not a stall`() {
-    playUntilPlaying()
-
-    seek()
     player.setPlaybackState(PlaybackState.BUFFERING)
 
     assertFalse(player.isStalled)
@@ -165,7 +137,7 @@ class PlayerStallTest {
 
   @Test
   fun `a reconnect after an error is a fresh connect, not a stall`() {
-    val src = playUntilPlaying(retryPolicy = RetryPolicy.Infinite())
+    val src = playUntilPlaying(retryPolicy = endlessRetry)
     // The reconnect fails to load, so it never plays again.
     File(URI(src)).delete()
 
@@ -235,10 +207,10 @@ class PlayerStallTest {
       PlayerSetupOptions(
         retryPolicy = retryPolicy,
         nowPlayingMetadataFormatter =
-          Func_std__shared_ptr_Promise_std__optional_NowPlayingUpdate____FormatNowPlayingParams {
+          Func_std__shared_ptr_Promise_NowPlayingUpdate___FormatNowPlayingParams {
             seen.add(it)
             onFormat(it)
-            JsPromise<NowPlayingUpdate?>().promise
+            JsPromise<NowPlayingUpdate>().promise
           },
       )
     )

@@ -97,7 +97,7 @@ final class Player {
 
   private let persistenceDefaults: UserDefaults
   private let persistenceSaveInterval: Duration
-  private lazy var persistence = PlaybackPersistence(
+  lazy var persistence = PlaybackPersistence(
     defaults: persistenceDefaults, saveInterval: persistenceSaveInterval,
   ) { [unowned self] in
     currentTrack.map {
@@ -165,9 +165,13 @@ final class Player {
   var currentTrack: Track? { queue.currentTrack }
   var nitroPlaybackError: PlaybackError? { errorStatus.nitroError }
 
+  private(set) var repeatModeVersion = 0
+  private(set) var shuffleVersion = 0
+
   var repeatMode: RepeatMode {
     get { queue.repeatMode }
     set {
+      repeatModeVersion += 1
       guard queue.repeatMode != newValue else { return }
       queue.repeatMode = newValue
       engine.updateRemoteRepeatMode(newValue)
@@ -183,6 +187,7 @@ final class Player {
   var shuffleEnabled: Bool {
     get { queue.shuffleEnabled }
     set {
+      shuffleVersion += 1
       guard queue.shuffleEnabled != newValue else { return }
       queue.shuffleEnabled = newValue
       engine.updateRemoteShuffleMode(newValue)
@@ -200,9 +205,39 @@ final class Player {
 
   private(set) var playWhenReady = false
 
+  /// Whether a car is connected (`CarConnectionTracker`). A connect, or a paused restore landing
+  /// while connected, claims the now-playing surfaces for the restored track, so the car's card
+  /// offers it.
+  var carConnected = false {
+    didSet { if carConnected, !oldValue { claimNowPlayingForCar() } }
+  }
+
+  private var carClaim = RestoreCarClaim()
+
+  /// Activates the session and renders a burst of silence, which elects the app onto the
+  /// now-playing surfaces (docs/adr/0016), then releases it. Never while another app plays audio:
+  /// a non-mixable session would interrupt it.
+  private func claimNowPlayingForCar() {
+    guard carConnected, carClaim.claims, !playWhenReady, !audioSession.isOtherAudioPlaying else { return }
+    carClaim.step(.began)
+    audioSession.activate(for: self) { [weak self] in
+      guard let self else { return }
+      guard carClaim.inFlight else {
+        // A play since owns the session; anything else cancelled the claim and leaves it idle.
+        if !playWhenReady { audioSession.scheduleRelease() }
+        return
+      }
+      engine.reactivateNowPlayingSession()
+      engine.primeNowPlaying()
+      carClaim.step(.took)
+      audioSession.scheduleRelease()
+    }
+  }
+
   func setPlayWhenReady(_ newValue: Bool) {
     let changed = newValue != playWhenReady
     playWhenReady = newValue
+    if newValue { carClaim.step(.played) }
     retry.playIntentChanged(newValue)
     // A play during an interruption owns the intent: a later pause must not be auto-resumed.
     if newValue { shouldResumeAfterInterruption = false }
@@ -446,6 +481,7 @@ final class Player {
   }
 
   func stop() {
+    carClaim.step(.stopped)
     // A pending retry would turn the stop into .error, and the next play must start over rather
     // than resume where it failed. Cancelled first, or the lowered intent parks it for a reload.
     retry.cancel()
@@ -485,6 +521,7 @@ final class Player {
   /// iOS has already paused the AVPlayer, but that pause is swallowed while the intent holds, so
   /// the paused state is forced here.
   func handleInterruptionBegan() {
+    carClaim.step(.interrupted)
     // A nested interruption keeps what the first one captured. `.error` holds the intent with
     // nothing playing: there is nothing to resume.
     shouldResumeAfterInterruption = shouldResumeAfterInterruption || playingState.playing
@@ -509,6 +546,7 @@ final class Player {
   /// The system refused the session (a call, or a nonmixable activation from the background):
   /// paused, rather than buffering under the intent with nothing to hear.
   func handleAudioSessionActivationFailed() {
+    carClaim.step(.refused)
     dropInterruptionResume()
     guard playWhenReady else { return }
     pause()
@@ -752,6 +790,7 @@ final class Player {
   /// Loads the new current track. `start` is held as the deferred seek, so the ready transition
   /// waits for it (no flash at 0) and the snapshot saved on the way records it.
   func handleCurrentTrackChanged(startingAt start: TimeInterval? = nil, loadingOnPlay: Bool = false) {
+    carClaim.step(.currentTrackChanged)
     defer { pushSkipAvailability() }
     sleepTimerManager.onTrackChanged()
 
@@ -761,7 +800,7 @@ final class Player {
     beginLoad()
     if let start { deferredSeek.capture(start) }
 
-    // Published by the .trackLoading or .trackUnloaded transition below, even when it is a no-op.
+    // Published by the transition below (.trackLoading, .trackParked, .errorOccurred, or .trackUnloaded).
     errorStatus = .none
 
     let shouldContinuePlayback = playWhenReady
@@ -770,15 +809,22 @@ final class Player {
       engine.stopObservingItem()
       engine.pause()
 
-      // Loading first, so the setter does not play the item that is gone.
-      transition(.trackLoading)
+      let parkImmediately = loadingOnPlay && !toPlay && currentTrack.src != nil
+      if !parkImmediately {
+        // Loading first, so the setter does not play the item that is gone.
+        transition(.trackLoading)
+      }
       setPlayWhenReady(shouldContinuePlayback)
 
       engine.loadNowPlayingMetadata(for: currentTrack)
       persistence.save()
 
-      if let src = currentTrack.src {
-        connect(src: src, track: currentTrack, loadingOnPlay: loadingOnPlay)
+      if parkImmediately {
+        resetPlayedSinceConnect()
+        if currentTrack.live == true { engine.replaceItemWithNowPlayingCarrier() }
+        parkForReloadOnPlay(event: .trackParked)
+      } else if let src = currentTrack.src {
+        connect(src: src, track: currentTrack)
       } else {
         logger.error("No src for track \(currentTrack.path ?? currentTrack.title)")
         engine.clearItem()
@@ -953,10 +999,9 @@ final class Player {
 
   private var connectionItemPrepared = false
 
-  private func connect(src: String, track: Track, shortStartBuffer: Bool = false, loadingOnPlay: Bool = false) {
+  private func connect(src: String, track: Track, shortStartBuffer: Bool = false) {
     resetPlayedSinceConnect()
     if track.live == true, !toPlay { return deferIdleLivePark() }
-    if loadingOnPlay, !toPlay { return parkForReloadOnPlay() }
     connectionItemPrepared = false
     retry.connectionStarted()
     engine.resolveAndLoad(src: src, track: track, shortStartBuffer: shortStartBuffer)
@@ -970,11 +1015,11 @@ final class Player {
     reloadResolving(startFromCurrentTime: true)
   }
 
-  private func parkForReloadOnPlay() {
+  private func parkForReloadOnPlay(event: PlaybackEvent = .retryCancelled) {
     retry.cancel()
     if let position = reloadPosition { deferredSeek.capture(position) }
     load?.reloadOnPlay = true
-    transition(.retryCancelled)
+    transition(event)
   }
 
   /// A live stream holds a connection only while it is to play: a paused AVPlayer goes on reading
@@ -1243,36 +1288,27 @@ final class Player {
 
   // MARK: - Resume
 
-  /// The last persisted session; nil when nothing was persisted, or its track has since become
-  /// `disabled`, which never plays.
-  func persistedSession() -> PersistedPlaybackState? {
-    guard let snapshot = persistence.load() else {
-      logger.error("resume: nothing persisted")
-      return nil
-    }
-    guard snapshot.track.disabled != true else {
-      logger.info("resume: persisted track is disabled — refusing")
-      return nil
-    }
-    return snapshot
-  }
-
   /// Loads a persisted session: its settings, then its queue — `expanded`, the expansion of the
   /// track's contextual path, else the stored queue, else the track alone. `playWhenReady` true
   /// plays it (a cold-start resume); nil keeps the intent, so a paused restore opens no stream.
-  /// `repeatMode`, when set, replaces the stored one.
+  /// `restoreRepeatMode` / `restoreShuffle` are false when the caller moved them since setup.
   func restore(
     _ snapshot: PersistedPlaybackState,
     queue expanded: (tracks: [Track], selectedIndex: Int, sourcePath: String)?,
     playWhenReady: Bool?,
-    repeatMode explicitRepeatMode: RepeatMode? = nil,
+    restoreRepeatMode: Bool = true,
+    restoreShuffle: Bool = true,
   ) {
     let track = snapshot.track.toNitro()
     logger.info("restore: loading the persisted session")
     // Settings first: `setQueue` builds the shuffle order, and the mode events then precede the
     // queue change, as on Android.
-    repeatMode = explicitRepeatMode ?? RepeatMode(fromString: snapshot.repeatMode) ?? .off
-    shuffleEnabled = snapshot.shuffleEnabled
+    if restoreRepeatMode {
+      repeatMode = RepeatMode(fromString: snapshot.repeatMode) ?? .off
+    }
+    if restoreShuffle {
+      shuffleEnabled = snapshot.shuffleEnabled
+    }
     rate = snapshot.playbackSpeed
     let startMs = track.live == true ? nil : snapshot.positionMs
     let stored = snapshot.storedQueue ?? ([track], 0)
@@ -1287,7 +1323,10 @@ final class Player {
       )
     } catch {
       logger.error("restore: \(error)")
+      return
     }
+    carClaim.step(.restored(paused: !self.playWhenReady))
+    claimNowPlayingForCar()
   }
 
   /// Plays what `TrackSelector` resolved a picked track to.
