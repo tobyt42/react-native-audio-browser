@@ -14,6 +14,7 @@ import com.margelo.nitro.audiobrowser.RemoteOutputsOptions
 import com.margelo.nitro.audiobrowser.RepeatMode
 import java.lang.reflect.Proxy
 import java.time.Duration
+import java.util.concurrent.TimeUnit
 import kotlin.coroutines.CoroutineContext
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.serialization.json.*
@@ -253,6 +254,19 @@ class LoopRangeCaseTest {
                 player.exoPlayer.playbackState == androidx.media3.common.Player.STATE_READY
               }
             }
+            "seekBy" -> {
+              player.seekBy(
+                (step.getValue("offset").jsonPrimitive.double * 1000).toLong(),
+                TimeUnit.MILLISECONDS,
+              )
+              settle()
+            }
+            "remoteSeek" -> {
+              player.forwardingPlayer.seekTo(
+                (step.getValue("position").jsonPrimitive.double * 1000).toLong()
+              )
+              settle()
+            }
             "advance" -> advance(step.getValue("seconds").jsonPrimitive.double)
             else -> error("$name: unknown action $step")
           }
@@ -326,6 +340,7 @@ class LoopRangeCaseTest {
   private fun advance(seconds: Double) {
     repeat((seconds * 100).toInt()) {
       ShadowSystemClock.advanceBy(Duration.ofMillis(10))
+      shadowOf(player.exoPlayer.playbackLooper).idle()
       Thread.sleep(10)
       shadowOf(Looper.getMainLooper()).idle()
     }

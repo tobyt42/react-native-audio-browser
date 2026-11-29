@@ -1,5 +1,5 @@
 {
-  "about": "Loop Range Player conformance cases for Android, iOS and web. Each case starts with a paused, non-live Active Track of duration 30 seconds at position 0, repeat off, no sleep timer and progress events disabled. All positions and durations are seconds. Steps are public actions: set(range), clear, seek(position), play, advance(seconds). advance drives real playback on Android, engine boundary events on iOS and media element position events on web. Optional expect fields assert observable state after the action: range (null means none), position (within 0.25 seconds), changes (cumulative Loop Range change event count), cleared (clear return value). Every runner must reject unknown actions. platforms, if present, limits a case to those runners. Cases may set track:null (none), track:{live:true}, or durationKnown:false (prepare resolves duration). prepare makes the current item ready. advanceToLoop(seconds) plays for at most that many seconds until observing a backward position jump, then asserts at the loop start; it tolerates engine seek/rebuffer latency. expect.error is a substring of the thrown message, and rejected sets leave state unchanged. positionAtLeast/positionAtMost bound a position when native published clocks have coarse cadence. Lifecycle actions queue(tracks, index), next, previous, skip(index), loadTrack(trackId), endTrack and restore drive queue changes. Track IDs select 30-second fixture Tracks. activeTrack checks the Active Track ID. Restore cases run only on native platforms, because web has no Restore. favorite restamps the Active Track favorite metadata without changing its identity. Android-only remoteOutput(output) waits for Cast/Sonos takeover or local handback; beginRemoteOutput(output) holds URL resolution before takeover, and cancelRemoteOutput cancels that pending handover.",
+  "about": "Loop Range Player conformance cases for Android, iOS and web. Each case starts with a paused, non-live Active Track of duration 30 seconds at position 0, repeat off, no sleep timer and progress events disabled. All positions and durations are seconds. Steps are public actions: set(range), clear, seek(position), seekBy(offset), remoteSeek(position), play, advance(seconds). advance drives real playback on Android, engine boundary events on iOS and media element position events on web. Optional expect fields assert observable state after the action: range (null means none), position (within 0.25 seconds), changes (cumulative Loop Range change event count), cleared (clear return value). Every runner must reject unknown actions. platforms, if present, limits a case to those runners. Cases may set track:null (none), track:{live:true}, or durationKnown:false (prepare resolves duration). prepare makes the current item ready. advanceToLoop(seconds) plays for at most that many seconds until observing a backward position jump, then asserts at the loop start; it tolerates engine seek/rebuffer latency. expect.error is a substring of the thrown message, and rejected sets leave state unchanged. positionAtLeast/positionAtMost bound a position when native published clocks have coarse cadence. Lifecycle actions queue(tracks, index), next, previous, skip(index), loadTrack(trackId), endTrack and restore drive queue changes. Track IDs select 30-second fixture Tracks. activeTrack checks the Active Track ID. Restore cases run only on native platforms, because web has no Restore. favorite restamps the Active Track favorite metadata without changing its identity. Android-only remoteOutput(output) waits for Cast/Sonos takeover or local handback; beginRemoteOutput(output) holds URL resolution before takeover, and cancelRemoteOutput cancels that pending handover.",
   "cases": [
     {
       "name": "playback loops without progress events and keeps looping",
@@ -675,6 +675,296 @@
             },
             "changes": 1,
             "activeTrack": "a"
+          }
+        }
+      ]
+    },
+    {
+      "name": "seeking beyond the range is honoured and returning inside resumes looping",
+      "steps": [
+        {
+          "action": "set",
+          "range": {
+            "start": 1,
+            "end": 2
+          }
+        },
+        {
+          "action": "seek",
+          "position": 1.5
+        },
+        {
+          "action": "play"
+        },
+        {
+          "action": "seek",
+          "position": 3,
+          "expect": {
+            "position": 3,
+            "range": {
+              "start": 1,
+              "end": 2
+            },
+            "changes": 1
+          }
+        },
+        {
+          "action": "advance",
+          "seconds": 1.6,
+          "expect": {
+            "range": {
+              "start": 1,
+              "end": 2
+            },
+            "changes": 1,
+            "positionAtLeast": 4
+          }
+        },
+        {
+          "action": "seek",
+          "position": 1.5
+        },
+        {
+          "action": "advanceToLoop",
+          "seconds": 2,
+          "expect": {
+            "position": 1,
+            "range": {
+              "start": 1,
+              "end": 2
+            },
+            "changes": 1
+          }
+        }
+      ]
+    },
+    {
+      "name": "seeking exactly to the range end plays on without looping",
+      "steps": [
+        {
+          "action": "set",
+          "range": {
+            "start": 1,
+            "end": 2
+          }
+        },
+        {
+          "action": "seek",
+          "position": 1.5
+        },
+        {
+          "action": "play"
+        },
+        {
+          "action": "seek",
+          "position": 2,
+          "expect": {
+            "position": 2,
+            "range": {
+              "start": 1,
+              "end": 2
+            },
+            "changes": 1
+          }
+        },
+        {
+          "action": "advance",
+          "seconds": 1.6,
+          "expect": {
+            "range": {
+              "start": 1,
+              "end": 2
+            },
+            "changes": 1,
+            "positionAtLeast": 3
+          }
+        }
+      ]
+    },
+    {
+      "name": "seeking before the range permits the lead-in and loops at the end",
+      "steps": [
+        {
+          "action": "set",
+          "range": {
+            "start": 1,
+            "end": 2
+          }
+        },
+        {
+          "action": "seek",
+          "position": 1.5
+        },
+        {
+          "action": "play"
+        },
+        {
+          "action": "seek",
+          "position": 0.5,
+          "expect": {
+            "position": 0.5
+          }
+        },
+        {
+          "action": "advanceToLoop",
+          "seconds": 2,
+          "expect": {
+            "position": 1,
+            "range": {
+              "start": 1,
+              "end": 2
+            },
+            "changes": 1
+          }
+        }
+      ]
+    },
+    {
+      "name": "a seek within the range loops at the end",
+      "steps": [
+        {
+          "action": "set",
+          "range": {
+            "start": 1,
+            "end": 4
+          }
+        },
+        {
+          "action": "seek",
+          "position": 1.5
+        },
+        {
+          "action": "play"
+        },
+        {
+          "action": "seek",
+          "position": 3,
+          "expect": {
+            "position": 3
+          }
+        },
+        {
+          "action": "advanceToLoop",
+          "seconds": 2,
+          "expect": {
+            "position": 1,
+            "range": {
+              "start": 1,
+              "end": 4
+            },
+            "changes": 1
+          }
+        }
+      ]
+    },
+    {
+      "name": "relative seeks outside and back inside keep the range",
+      "steps": [
+        {
+          "action": "set",
+          "range": {
+            "start": 1,
+            "end": 2
+          }
+        },
+        {
+          "action": "seek",
+          "position": 1.5
+        },
+        {
+          "action": "play"
+        },
+        {
+          "action": "seekBy",
+          "offset": 2,
+          "expect": {
+            "position": 3.5
+          }
+        },
+        {
+          "action": "advance",
+          "seconds": 1,
+          "expect": {
+            "range": {
+              "start": 1,
+              "end": 2
+            },
+            "positionAtLeast": 4
+          }
+        },
+        {
+          "action": "seekBy",
+          "offset": -3,
+          "expect": {
+            "position": 1.5
+          }
+        },
+        {
+          "action": "advanceToLoop",
+          "seconds": 2,
+          "expect": {
+            "position": 1,
+            "range": {
+              "start": 1,
+              "end": 2
+            },
+            "changes": 1
+          }
+        }
+      ]
+    },
+    {
+      "name": "a remote-control seek outside is honoured and a seek back inside loops",
+      "steps": [
+        {
+          "action": "set",
+          "range": {
+            "start": 1,
+            "end": 2
+          }
+        },
+        {
+          "action": "seek",
+          "position": 1.5
+        },
+        {
+          "action": "play"
+        },
+        {
+          "action": "remoteSeek",
+          "position": 3,
+          "expect": {
+            "position": 3
+          }
+        },
+        {
+          "action": "advance",
+          "seconds": 1.6,
+          "expect": {
+            "range": {
+              "start": 1,
+              "end": 2
+            },
+            "positionAtLeast": 4
+          }
+        },
+        {
+          "action": "remoteSeek",
+          "position": 1.5,
+          "expect": {
+            "position": 1.5
+          }
+        },
+        {
+          "action": "advanceToLoop",
+          "seconds": 2,
+          "expect": {
+            "position": 1,
+            "range": {
+              "start": 1,
+              "end": 2
+            },
+            "changes": 1
           }
         }
       ]
