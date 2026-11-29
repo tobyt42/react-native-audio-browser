@@ -85,9 +85,20 @@ describe('Loop Range shared conformance', () => {
   let player: TestPlayer
   let changes: number
   let sleepChanges: number
+  let remoteSeek: (details: { seekTime: number }) => void
 
   beforeEach(async () => {
     vi.useFakeTimers()
+    vi.stubGlobal('MediaMetadata', class {})
+    vi.stubGlobal('navigator', {
+      onLine: true,
+      mediaSession: {
+        setActionHandler: (action: string, handler: typeof remoteSeek) => {
+          if (action === 'seekto') remoteSeek = handler
+        },
+        setPositionState: () => {}
+      }
+    })
     ;(globalThis as unknown as { __DEV__: boolean }).__DEV__ = false
     player = new TestPlayer()
     await player.setup()
@@ -102,6 +113,7 @@ describe('Loop Range shared conformance', () => {
     player.clearSleepTimer()
     document.body.replaceChildren()
     vi.useRealTimers()
+    vi.unstubAllGlobals()
   })
 
   it('turns the loop between media position events', () => {
@@ -132,6 +144,7 @@ describe('Loop Range shared conformance', () => {
           action: string
           range?: LoopRange
           position?: number
+          offset?: number
           seconds?: number
           tracks?: string[]
           index?: number
@@ -193,6 +206,12 @@ describe('Loop Range shared conformance', () => {
               break
             case 'seek':
               player.seekTo(action.position!)
+              break
+            case 'seekBy':
+              player.seekBy(action.offset!)
+              break
+            case 'remoteSeek':
+              remoteSeek({ seekTime: action.position! })
               break
             case 'play':
               player.play()

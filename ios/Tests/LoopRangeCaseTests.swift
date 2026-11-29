@@ -23,7 +23,7 @@ private struct LoopRangeCase: Decodable {
 }
 
 private struct LoopRangeStep: Decodable {
-  enum Action: String, Decodable { case set, clear, seek, play, advance, advanceToLoop, prepare, `repeat`, sleepAfter, sleepAtTrackEnd, advanceToPause, queue, next, previous, skip, loadTrack, endTrack, restore, favorite }
+  enum Action: String, Decodable { case set, clear, seek, seekBy, remoteSeek, play, advance, advanceToLoop, prepare, `repeat`, sleepAfter, sleepAtTrackEnd, advanceToPause, queue, next, previous, skip, loadTrack, endTrack, restore, favorite }
   struct Range: Decodable {
     let start: Double
     let end: Double
@@ -73,6 +73,7 @@ private struct LoopRangeStep: Decodable {
   let action: Action
   let range: Range?
   let position: Double?
+  let offset: Double?
   let seconds: Double?
   let tracks: [String]?
   let index: Int?
@@ -80,14 +81,15 @@ private struct LoopRangeStep: Decodable {
   let mode: String?
   let expect: Expected?
 
-  enum CodingKeys: String, CodingKey { case action, range, position, seconds, expect, tracks, index, trackId, mode }
+  enum CodingKeys: String, CodingKey { case action, range, position, offset, seconds, expect, tracks, index, trackId, mode }
 
   init(from decoder: Decoder) throws {
-    try rejectUnknownKeys(decoder, allowed: ["action", "range", "position", "seconds", "expect", "tracks", "index", "trackId", "mode"])
+    try rejectUnknownKeys(decoder, allowed: ["action", "range", "position", "offset", "seconds", "expect", "tracks", "index", "trackId", "mode"])
     let c = try decoder.container(keyedBy: CodingKeys.self)
     action = try c.decode(Action.self, forKey: .action)
     range = try c.decodeIfPresent(Range.self, forKey: .range)
     position = try c.decodeIfPresent(Double.self, forKey: .position)
+    offset = try c.decodeIfPresent(Double.self, forKey: .offset)
     seconds = try c.decodeIfPresent(Double.self, forKey: .seconds)
     tracks = try c.decodeIfPresent([String].self, forKey: .tracks)
     index = try c.decodeIfPresent(Int.self, forKey: .index)
@@ -163,6 +165,10 @@ struct LoopRangeCaseTests {
           case .set: try player.setLoopRange(#require(step.range).value)
           case .clear: cleared = player.clearLoopRange()
           case .seek: try player.seek(to: #require(step.position))
+          case .seekBy: try player.seek(by: #require(step.offset))
+          case .remoteSeek:
+            // HybridAudioBrowser.remoteSeek uses this same Player entry point.
+            try player.seek(to: #require(step.position))
           case .play:
             player.play()
             player.transition(.avPlayerPlaying)
@@ -273,5 +279,34 @@ struct LoopRangeCaseTests {
     #expect(engine.currentTime == 30)
     #expect(player.sleepTimerManager.get() == nil)
     #expect(player.loopRange?.start == 20)
+  }
+
+  @Test func seekingOutsideIgnoresOldBoundaryWhileTheSeekIsInFlight() throws {
+    let engine = MockPlayerEngine()
+    let player = makePlayer(engine: engine)
+    try player.setQueue([Track(id: "a", src: "https://example.com/a.mp3")], playWhenReady: true)
+    engine.emit(.itemPrepared(likelyToKeepUp: true))
+    engine.currentTime = 1.5
+    try player.setLoopRange(LoopRange(start: 1, end: 2))
+    let oldBoundary = try #require(engine.playbackBoundary).identifier
+    engine.seekResult = nil
+
+    player.seek(to: 3)
+    engine.emit(.playbackBoundaryReached(oldBoundary))
+
+    #expect(engine.seekCalls == [3])
+    #expect(player.loopRange?.start == 1)
+    #expect(player.loopRange?.end == 2)
+    engine.currentTime = 3
+    engine.completeOldestSeek(true)
+    engine.emit(.playbackBoundaryReached(oldBoundary))
+    #expect(engine.seekCalls == [3])
+
+    player.seek(to: 1.5)
+    engine.currentTime = 1.5
+    engine.completeOldestSeek(true)
+    engine.currentTime = 2
+    engine.reachPlaybackBoundary()
+    #expect(engine.seekCalls == [3, 1.5, 1])
   }
 }
