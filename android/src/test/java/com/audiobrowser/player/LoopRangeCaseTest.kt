@@ -6,14 +6,18 @@ import com.audiobrowser.Callbacks
 import com.audiobrowser.TestFixtures
 import com.audiobrowser.goOnline
 import com.audiobrowser.model.PlayerSetupOptions
+import com.audiobrowser.remote.FakeRemote
 import com.audiobrowser.silentWavUri
 import com.audiobrowser.util.TrackFactory
 import com.margelo.nitro.audiobrowser.LoopRange
 import com.margelo.nitro.audiobrowser.PlaybackPlayWhenReadyChangedEvent
+import com.margelo.nitro.audiobrowser.RemoteOutputsOptions
 import com.margelo.nitro.audiobrowser.RepeatMode
 import java.lang.reflect.Proxy
 import java.time.Duration
 import java.util.concurrent.TimeUnit
+import kotlin.coroutines.CoroutineContext
+import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.serialization.json.*
 import org.junit.After
 import org.junit.Assert.*
@@ -32,9 +36,33 @@ import org.robolectric.shadows.ShadowSystemClock
 class LoopRangeCaseTest {
   @get:Rule val folder = TemporaryFolder()
   private val application = RuntimeEnvironment.getApplication()
-  private val player = Player(application)
+  private val cast = FakeRemote(Looper.getMainLooper())
+  private val sonos = FakeRemote(Looper.getMainLooper())
+  private val resolutions =
+    object : CoroutineDispatcher() {
+      var held = false
+      val waiting = mutableListOf<Runnable>()
 
-  @After fun release() = player.exoPlayer.release()
+      override fun dispatch(context: CoroutineContext, block: Runnable) {
+        if (held) waiting += block else block.run()
+      }
+
+      fun resume() {
+        held = false
+        val queued = waiting.toList()
+        waiting.clear()
+        queued.forEach { it.run() }
+      }
+    }
+  private val player =
+    Player(
+      application,
+      castRemote = { _, _ -> cast },
+      sonosRemote = { _, _ -> sonos },
+      remoteResolveContext = resolutions,
+    )
+
+  @After fun release() = player.destroy()
 
   @Test
   fun `the real Player satisfies the shared Loop Range contract`() {
@@ -105,6 +133,60 @@ class LoopRangeCaseTest {
                 if (player.playWhenReady) advance(0.01)
               }
               assertFalse(name + ": playback must pause", player.playWhenReady)
+            }
+            "beginRemoteOutput" -> {
+              resolutions.held = true
+              player.setup(
+                PlayerSetupOptions(
+                  remoteOutputs =
+                    RemoteOutputsOptions(
+                      cast = true,
+                      castReceiverApplicationId = null,
+                      sonos = true,
+                    )
+                )
+              )
+              (if (step.getValue("output").jsonPrimitive.content == "cast") cast else sonos)
+                .startSession()
+              settle()
+              assertTrue(
+                name + ": local output remains active during resolution",
+                player.localEngine.isActive,
+              )
+            }
+            "cancelRemoteOutput" -> {
+              cast.endSession()
+              sonos.endSession()
+              resolutions.resume()
+              settle()
+              assertTrue(name + ": cancelled handover stays local", player.localEngine.isActive)
+            }
+            "remoteOutput" -> {
+              when (val output = step.getValue("output").jsonPrimitive.content) {
+                "local" -> {
+                  cast.endSession()
+                  sonos.endSession()
+                  until("local output") { player.localEngine.isActive }
+                  settle()
+                }
+                "cast",
+                "sonos" -> {
+                  player.setup(
+                    PlayerSetupOptions(
+                      remoteOutputs =
+                        RemoteOutputsOptions(
+                          cast = true,
+                          castReceiverApplicationId = null,
+                          sonos = true,
+                        )
+                    )
+                  )
+                  (if (output == "cast") cast else sonos).startSession()
+                  until("Remote Output") { !player.localEngine.isActive }
+                  settle()
+                }
+                else -> error("Unknown output $output")
+              }
             }
             "queue" -> {
               player.setQueue(
