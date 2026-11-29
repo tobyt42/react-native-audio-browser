@@ -42,6 +42,7 @@ struct GenerationMemoTests {
     }
   }
 
+  /// @canon spec-requests-during-a-run-share-it
   @Test func concurrentCallersShareOneComputation() async throws {
     let memo = GenerationMemo<Int>()
     let gate = Gate()
@@ -55,12 +56,14 @@ struct GenerationMemoTests {
     #expect(gate.runs == 1)
   }
 
+  /// @canon spec-a-resolver-is-reused-within-a-generation
   @Test func keepsTheValueWithinAGeneration() async throws {
     let memo = GenerationMemo<Int>()
     _ = try await memo.value { 1 }
     #expect(try await memo.value { 2 } == 1)
   }
 
+  /// @canon spec-a-new-generation-runs-the-resolver-again
   @Test func invalidateComputesAgain() async throws {
     let memo = GenerationMemo<Int>()
     _ = try await memo.value { 1 }
@@ -82,6 +85,7 @@ struct GenerationMemoTests {
     #expect(try await result.value == 2)
   }
 
+  /// @canon spec-a-failed-resolve-is-not-kept
   @Test func aFailureIsNotKept() async throws {
     let memo = GenerationMemo<Int>()
     await #expect(throws: Failure.self) { try await memo.value { throw Failure() } }
@@ -203,99 +207,6 @@ struct GenerationMemoTests {
         Issue.record("expected \(count) runs, saw \(self.count)", sourceLocation: sourceLocation)
       }
     }
-  }
-
-  @MainActor
-  final class TestClock {
-    var now = ContinuousClock.now
-  }
-
-  @Test func aCallerPastTheBoundStartsAnotherRunWhoseValueReleasesEveryCaller() async throws {
-    let clock = TestClock()
-    let memo = GenerationMemo<Int>(shareFor: .seconds(10), now: { clock.now })
-    let runs = Runs()
-    let early = Task { try await memo.value { try await runs.run() } }
-    await runs.waitForRuns(1)
-    clock.now += .seconds(11)
-    let late = Task { try await memo.value { try await runs.run() } }
-    await runs.waitForRuns(2)
-    runs.release(1, .success(2))
-    #expect(try await withinTimeLimit { try await late.value } == 2)
-    #expect(try await withinTimeLimit { try await early.value } == 2)
-    runs.release(0, .success(1))
-  }
-
-  @Test func aCallerWithinTheBoundJoinsTheRun() async throws {
-    let clock = TestClock()
-    let memo = GenerationMemo<Int>(shareFor: .seconds(10), now: { clock.now })
-    let runs = Runs()
-    let early = Task { try await memo.value { try await runs.run() } }
-    await runs.waitForRuns(1)
-    clock.now += .seconds(9)
-    let late = Task { try await memo.value { try await runs.run() } }
-    for _ in 0 ..< 100 {
-      await Task.yield()
-    }
-    #expect(runs.count == 1)
-    runs.release(0, .success(1))
-    #expect(try await withinTimeLimit { try await late.value } == 1)
-    #expect(try await withinTimeLimit { try await early.value } == 1)
-  }
-
-  @Test func theBoundCountsFromTheNewestRun() async throws {
-    let clock = TestClock()
-    let memo = GenerationMemo<Int>(shareFor: .seconds(10), now: { clock.now })
-    let runs = Runs()
-    let first = Task { try await memo.value { try await runs.run() } }
-    await runs.waitForRuns(1)
-    clock.now += .seconds(11)
-    let second = Task { try await memo.value { try await runs.run() } }
-    await runs.waitForRuns(2)
-    clock.now += .seconds(5)
-    let third = Task { try await memo.value { try await runs.run() } }
-    for _ in 0 ..< 100 {
-      await Task.yield()
-    }
-    #expect(runs.count == 2)
-    runs.release(1, .success(2))
-    #expect(try await withinTimeLimit { try await third.value } == 2)
-    #expect(try await withinTimeLimit { try await first.value } == 2)
-    _ = try await second.value
-    runs.release(0, .success(1))
-  }
-
-  @Test func theFirstValueOfAGenerationIsKeptOverALaterRunsValue() async throws {
-    let clock = TestClock()
-    let memo = GenerationMemo<Int>(shareFor: .seconds(10), now: { clock.now })
-    let runs = Runs()
-    let early = Task { try await memo.value { try await runs.run() } }
-    await runs.waitForRuns(1)
-    clock.now += .seconds(11)
-    let late = Task { try await memo.value { try await runs.run() } }
-    await runs.waitForRuns(2)
-    runs.release(1, .success(2))
-    _ = try await withinTimeLimit { try await late.value }
-    _ = try await withinTimeLimit { try await early.value }
-    runs.release(0, .success(1))
-    for _ in 0 ..< 100 {
-      await Task.yield()
-    }
-    #expect(try await memo.value { 3 } == 2)
-  }
-
-  @Test func aLaterRunsFailureLeavesTheEarlierRunsCallersWaiting() async throws {
-    let clock = TestClock()
-    let memo = GenerationMemo<Int>(shareFor: .seconds(10), now: { clock.now })
-    let runs = Runs()
-    let early = Task { try await memo.value { try await runs.run() } }
-    await runs.waitForRuns(1)
-    clock.now += .seconds(11)
-    let late = Task { try await memo.value { try await runs.run() } }
-    await runs.waitForRuns(2)
-    runs.release(1, .failure(Failure()))
-    await #expect(throws: Failure.self) { try await withinTimeLimit { try await late.value } }
-    runs.release(0, .success(1))
-    #expect(try await withinTimeLimit { try await early.value } == 1)
   }
 
   @Test func aNewGenerationsValueReleasesTheCallersOfAnEarlierSilentRun() async throws {

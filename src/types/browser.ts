@@ -340,6 +340,9 @@ export type MediaRequestConfigTransformerSync = (
  * below it, and its return value replaces that config entirely. Spread the
  * incoming request (`{ ...request, ... }`) to keep its fields.
  *
+ * An async `transform` that has not settled within 10 seconds fails as a
+ * throw would.
+ *
  * @example
  * ```typescript
  * const config: TransformableRequestConfig = {
@@ -473,6 +476,8 @@ export interface MediaRequestConfig extends TransformableRequestConfig {
    * {@link MediaRequestConfig}). When `resolveSync` is also set, both run and
    * the `resolveSync` result merges over this one.
    *
+   * One that has not settled within 10 seconds fails as a throw would.
+   *
    * @param track - The track being requested
    *
    * @example
@@ -538,7 +543,8 @@ export interface ArtworkRequestConfig extends RequestConfig {
    *
    * The returned config is merged with base configs, then passed to
    * `transform` if provided. When `resolveSync` is also set, both run and the
-   * `resolveSync` result merges over this one.
+   * `resolveSync` result merges over this one. One that has not settled within
+   * 10 seconds fails as a throw would.
    *
    * @param track - The track being requested
    * @returns Request configuration for this specific track
@@ -563,6 +569,7 @@ export interface ArtworkRequestConfig extends RequestConfig {
    * Called after `resolve` (if provided) with the merged request config.
    * Receives optional ImageContext with size hints from Android Auto/CarPlay.
    * When `transformSync` is also set, it runs after this one on its result.
+   * One that has not settled within 10 seconds fails as a throw would.
    *
    * Use this for:
    * - Adding size query params dynamically
@@ -729,9 +736,10 @@ export type BrowserConfiguration = {
    * `transform`.
    *
    * The resolver can be called more than once at a time. On Android each
-   * request that finds no kept answer calls it; on iOS and web a request joins
-   * a call already running while that call is younger than 10 seconds, and
-   * calls it again after that.
+   * request that finds no kept answer calls it; on iOS and web concurrent
+   * requests share the call already running. A call that has not settled
+   * within 10 seconds fails as a throw would, nothing is kept, and the next
+   * request calls it again.
    */
   request?: TransformableRequestConfig | RequestConfigResolver
 

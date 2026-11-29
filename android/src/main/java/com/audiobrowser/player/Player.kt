@@ -82,6 +82,7 @@ import java.io.IOException
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.TimeoutException
 import kotlin.coroutines.CoroutineContext
+import kotlin.properties.Delegates
 import kotlin.time.Duration
 import kotlin.time.Duration.Companion.seconds
 import kotlinx.coroutines.CancellationException
@@ -100,11 +101,6 @@ import timber.log.Timber
  * window). A shorter one is a stream that can't be rewound: a pause closes it.
  */
 private const val PAUSABLE_LIVE_WINDOW_MS = 30_000L
-
-/**
- * How near its end an on-demand item's buffering counts as waiting on the next item, not a stall.
- */
-private const val ITEM_END_TOLERANCE_MS = 1_000L
 
 /**
  * STOPPED stays out: stop() idles the engine itself, and [Player.stopRetrying] would make it
@@ -526,9 +522,17 @@ internal constructor(
         sessionPlayer.playbackSuppressionReason == MediaPlayer.PLAYBACK_SUPPRESSION_REASON_NONE &&
         !retryFocus.suppressed
 
+  internal var repeatModeVersion = 0
+    private set
+
+  internal var shuffleVersion = 0
+    private set
+
   var repeatMode: RepeatMode
     get() = RepeatModeFactory.fromMedia3(sessionPlayer.repeatMode)
     internal set(value) {
+      repeatModeVersion++
+      playbackStateStore.repeatMode = value
       sessionPlayer.repeatMode = RepeatModeFactory.toMedia3(value)
     }
 
@@ -540,6 +544,8 @@ internal constructor(
   var shuffleMode: Boolean
     get() = sessionPlayer.shuffleModeEnabled
     set(value) {
+      shuffleVersion++
+      playbackStateStore.shuffleEnabled = value
       sessionPlayer.shuffleModeEnabled = value
     }
 
@@ -789,11 +795,15 @@ internal constructor(
         engineView = ::retryView,
         masksPlaying = { retryMasksPlaying },
         unprepared = { restoredUnprepared },
+        carConnected = { carConnected },
         leadShuffleOrder = ::leadShuffleOrder,
         skipTo = ::skipTo,
+        moveAndLoad = ::moveAndLoad,
         replaceTracks = ::replaceTracks,
         playPlayer = ::play,
         stopPlayer = ::stop,
+        setRepeat = { repeatMode = it },
+        setShuffle = { shuffleMode = it },
       )
     forwardingPlayer.addEngineListener(playerListener)
     if (::mediaSession.isInitialized) mediaSession.player = forwardingPlayer
@@ -876,19 +886,26 @@ internal constructor(
     if (removesCurrent && playWhenReady) prepare()
   }
 
-  fun next() = loadAfter { sessionPlayer.seekToNextMediaItem() }
+  fun next() = moveAndLoad { sessionPlayer.seekToNextMediaItem() }
 
-  fun previous() = loadAfter { sessionPlayer.seekToPreviousMediaItem() }
+  fun previous() = moveAndLoad { sessionPlayer.seekToPreviousMediaItem() }
 
   /**
-   * Runs [move] and prepares an idle engine, unless the queue ended and stays where it was: a
-   * rebuild carries an ended engine idle, and it stays ended as an ended engine does.
+   * Runs [move], a next or a previous, the app's or a controller's, then loads the item it lands
+   * on: another one, or the same one when an error, a pause that cancelled a retry or a stall left
+   * it idle. A stopped player, an ended queue, a paused restore and a paused live stream, which
+   * reconnects only to play, stay as they are when the move stays on their item.
    */
-  private inline fun loadAfter(move: () -> Unit) {
-    playGeneration++
+  internal fun moveAndLoad(move: () -> Unit) {
     val index = sessionPlayer.currentMediaItemIndex
+    val reload =
+      sessionPlayer.playbackState == MediaPlayer.STATE_IDLE &&
+        !restoredUnprepared &&
+        !(liveConnectionDropped && liveStreamParked) &&
+        (playbackState == PlaybackState.ERROR || playbackState == PlaybackState.PAUSED)
     move()
-    if (playbackState == PlaybackState.ENDED && sessionPlayer.currentMediaItemIndex == index) return
+    if (sessionPlayer.currentMediaItemIndex == index && !reload) return
+    playGeneration++
     sessionPlayer.prepare()
   }
 
@@ -935,21 +952,34 @@ internal constructor(
    * Set by a paused restore's unprepared queue; the engine's first move out of idle clears it. See
    * [SessionView].
    */
-  internal var restoredUnprepared = false
+  internal var restoredUnprepared by sessionViewInput(false)
+
+  /** Whether Android Auto or Automotive is connected; see [SessionView]. Set on main. */
+  var carConnected by sessionViewInput(false)
+
+  private fun sessionViewInput(initial: Boolean) =
+    Delegates.observable(initial) { _, old, new ->
+      if (old != new && ::forwardingPlayer.isInitialized) forwardingPlayer.refreshViews()
+    }
 
   /**
    * Loads a persisted session: its settings, then its queue, [expanded] else the stored one else
    * the track alone, keeping the play intent. Without the intent nothing loads until a play, and
    * the session reads the player as idle.
    */
-  internal fun restore(state: PlaybackStateStore.PersistedState, expanded: ExpandedQueue?) {
-    playbackStateStore.restore(state)
+  internal fun restore(
+    state: PlaybackStateStore.PersistedState,
+    expanded: ExpandedQueue?,
+    restoreRepeatMode: Boolean,
+    restoreShuffle: Boolean,
+  ) {
+    playbackStateStore.restore(state, restoreRepeatMode, restoreShuffle)
     val queue = PlaybackRestore.queue(state, expanded)
     val load = playWhenReady
     // An emptied engine sits in ENDED, where setting items loads them without a prepare().
     if (!load && sessionPlayer.playbackState != MediaPlayer.STATE_IDLE) stopEngine(sessionPlayer)
-    restoredUnprepared = !load
     setQueue(queue.tracks, queue.startIndex, state.positionMs, queue.sourcePath, prepare = load)
+    restoredUnprepared = !load
   }
 
   /** Call after setting a queue of [count] tracks that starts on [startIndex]. */
@@ -1010,36 +1040,24 @@ internal constructor(
 
   // MARK: - Now Playing Metadata
 
-  private var playedSinceConnect = false
+  private val stallTracker = StallTracker()
 
   /** Call where a connect starts: the engine leaving idle, a seek, a track change, a rebuild. */
   internal fun resetPlayedSinceConnect() {
     val wasStalled = isStalled
-    playedSinceConnect = false
+    stallTracker.reset()
     if (wasStalled) nowPlaying.render()
   }
 
-  /**
-   * Playback that had started waits for data. As iOS's `isStalled`, except that waiting at an
-   * on-demand item's end for the next, which ExoPlayer reports before the transition, isn't a
-   * stall.
-   */
   internal val isStalled: Boolean
     get() =
-      playbackState == PlaybackState.BUFFERING &&
-        shouldPlayWhenReady &&
-        playedSinceConnect &&
-        !isAwaitingNextItem
-
-  // ExoPlayer reports that BUFFERING once the old item's audio has drained, its position at the
-  // end. A live item's duration is its window, whose end a stalled stream also plays out to.
-  private val isAwaitingNextItem: Boolean
-    get() {
-      val durationMs = sessionPlayer.duration
-      return !isCurrentItemLive &&
-        durationMs != C.TIME_UNSET &&
-        sessionPlayer.currentPosition >= durationMs - ITEM_END_TOLERANCE_MS
-    }
+      stallTracker.isStalled(
+        state = playbackState,
+        playWhenReady = shouldPlayWhenReady,
+        positionMs = sessionPlayer.currentPosition,
+        durationMs = sessionPlayer.duration,
+        isLive = isCurrentItemLive,
+      )
 
   /** [NowPlayingUpdater] does the rendering; this is its platform surface. */
   val nowPlaying: NowPlayingUpdater =
@@ -1439,6 +1457,7 @@ internal constructor(
 
   fun clear() {
     playGeneration++
+    restoredUnprepared = false
     sessionPlayer.clearMediaItems()
     queueSourcePath = null
   }
@@ -1560,7 +1579,14 @@ internal constructor(
     if (playbackState !in LIVE_CONNECTION_STATES) return
     if (exoPlayer.playbackState == ExoPlayer.STATE_IDLE) return
     stopRetrying()
+    liveConnectionDropped = true
   }
+
+  /**
+   * Set when a pause drops a live stream's connection, not when it cancels a retry; the engine's
+   * first move out of idle and a move to another item clear it.
+   */
+  internal var liveConnectionDropped = false
 
   /** A live window that seeks at least [PAUSABLE_LIVE_WINDOW_MS] behind its live edge. */
   private val liveItemPausable: Boolean
@@ -1657,7 +1683,7 @@ internal constructor(
         playbackError = null
       }
 
-      if (state == PlaybackState.PLAYING) playedSinceConnect = true
+      if (state == PlaybackState.PLAYING) stallTracker.played()
 
       val playback = Playback(state, playbackError)
       callbacks?.onPlaybackChanged(playback)

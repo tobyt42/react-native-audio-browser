@@ -58,6 +58,7 @@ class QueueItemPickTest {
   private val index
     get() = player.exoPlayer.currentMediaItemIndex
 
+  /** @canon spec-a-pick-moves-to-the-item */
   @Test
   fun `a pick of another item moves the queue by default`() {
     player.forwardingPlayer.seekToDefaultPosition(2)
@@ -67,6 +68,27 @@ class QueueItemPickTest {
     player.forwardingPlayer.seekTo(1, 0)
     idle()
     assertEquals(1, index)
+  }
+
+  /** @canon spec-a-pick-is-refused-while-its-capability-is-off */
+  @Test
+  fun `a pick past the end of the queue leaves it where it was`() {
+    player.forwardingPlayer.seekToDefaultPosition(5)
+    player.forwardingPlayer.seekTo(5, 0)
+    idle()
+
+    assertEquals(0, index)
+  }
+
+  @Test
+  fun `a pick in an empty queue does nothing`() {
+    player.clear()
+    idle()
+
+    player.forwardingPlayer.seekToDefaultPosition(0)
+    idle()
+
+    assertEquals(0, player.exoPlayer.mediaItemCount)
   }
 
   @Test
@@ -109,6 +131,7 @@ class QueueItemPickTest {
     assertEquals(0L, player.exoPlayer.currentPosition)
   }
 
+  /** @canon spec-the-apps-skip-works-while-the-capability-is-off */
   @Test
   fun `the app's own skip moves the queue while the capability is off`() {
     skipToQueueItem(false)
