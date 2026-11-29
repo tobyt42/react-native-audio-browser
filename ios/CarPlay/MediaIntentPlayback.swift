@@ -22,25 +22,21 @@ enum MediaIntentPlayback {
       logger.error("browser/player not ready within budget")
       return false
     }
-    // Ask JS for the current account before touching warm or persisted playback.
-    // Track.id survives persistence and local-file resolution; the source URL
-    // alone cannot identify the account that queued a downloaded recording.
+    // Resume is not gated: the gate blocks finding content, never hearing the current or
+    // persisted track.
     if criteria.isResume {
-      let currentID = player.currentTrack?.id
-      let session = player.currentTrack == nil ? player.persistedSession() : nil
-      guard let ownerID = currentID ?? session?.track.id,
-            await browser.browseGate.decide(NativeGateRequest(
-              reason: .browse,
-              path: "/__choir_siri_resume__/" + ownerID,
-              search: nil,
-            )) == nil,
-            let player = livePlayer(of: browser) else { return false }
-      if currentID != nil {
-        guard player.currentTrack?.id == currentID else { return false }
+      if player.currentTrack != nil {
+        guard let player = livePlayer(of: browser) else { return false }
+        logger.info("resume: warm — playing current track")
         player.play()
       } else {
-        guard player.currentTrack == nil, let session else { return false }
-        player.resume(session, queue: nil)
+        guard let session = player.persistedSession() else { return false }
+        var expanded: (tracks: [Track], selectedIndex: Int)?
+        if let path = session.track.path {
+          expanded = try? await browser.browserManager.expandQueueFromContextualPath(path)
+        }
+        guard let player = livePlayer(of: browser) else { return false }
+        player.resume(session, queue: expanded)
       }
       browser.showNowPlayingRequestedEmitter.emit(())
       return true
