@@ -35,9 +35,9 @@ final class MediaIntentHandler: NSObject, INPlayMediaIntentHandling {
 
   // Siri fails a play request whose handler has no resolution method, before `handle` runs:
   // "Batch slot resolution result has no JSON nor Protobuf". It is an optional @objc
-  // requirement, so it is pinned to the selector SiriKit calls. Matching happens in `handle`
-  // from `mediaSearch`, so the spoken item passes through unchanged; a resume request has no
-  // name and resolves to an empty item, as the favorite handlers do.
+  // requirement, so it is pinned to the selector SiriKit calls, as the favorite handlers' are.
+  // `handle` matches from `mediaSearch`, so the spoken item passes through unchanged; a resume
+  // request has no name and resolves to an empty item.
   @objc(resolveMediaItemsForPlayMedia:withCompletion:)
   func resolveMediaItems(
     for intent: INPlayMediaIntent,
