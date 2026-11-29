@@ -15,7 +15,9 @@ private struct LoopRangeCase: Decodable {
     let c = try decoder.container(keyedBy: CodingKeys.self)
     name = try c.decode(String.self, forKey: .name)
     platforms = try c.decodeIfPresent([String].self, forKey: .platforms)
-    steps = try c.decode([LoopRangeStep].self, forKey: .steps)
+    // A different platform may have actions this runner cannot decode.
+    steps = platforms == nil || platforms!.contains("ios")
+      ? try c.decode([LoopRangeStep].self, forKey: .steps) : []
     track = try c.decodeIfPresent(TrackSetup.self, forKey: .track)
     hasTrack = !c.contains(.track) || track != nil
     durationKnown = try c.decodeIfPresent(Bool.self, forKey: .durationKnown) ?? true
