@@ -66,18 +66,8 @@ enum MediaIntentPlayback {
       return false
     }
     do {
-      guard let tracks = try await browser.browserManager.searchPlayable(params), !tracks.isEmpty else { return false }
-      // Cached browser results can outlive the account that produced them.
-      // Authorize the recording owners again before replacing current playback.
-      for track in tracks {
-        guard let ownerID = track.id,
-              await browser.browseGate.decide(NativeGateRequest(
-                reason: .browse,
-                path: "/__choir_siri_resume__/" + ownerID,
-                search: nil,
-              )) == nil else { return false }
-      }
-      guard let player = livePlayer(of: browser) else { return false }
+      guard let tracks = try await browser.browserManager.searchPlayable(params),
+            let player = livePlayer(of: browser) else { return false }
       try player.setQueue(tracks, initialIndex: 0, playWhenReady: true)
       browser.showNowPlayingRequestedEmitter.emit(())
       return true
