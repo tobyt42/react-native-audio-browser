@@ -13,6 +13,7 @@ struct RemoteCommandControllerTests {
     var events: [String] = []
     func remotePlay() { events.append("play") }
     func remotePause() { events.append("pause") }
+    func remotePlayPause() { events.append("playPause") }
     func remoteStop() { events.append("stop") }
     func remoteNext() { events.append("next") }
     func remotePrevious() { events.append("previous") }
@@ -33,6 +34,17 @@ struct RemoteCommandControllerTests {
 
     let spy = SpyCallbacks()
     return (RemoteCommandController(remoteCommandCenter: center, callbacks: spy), spy)
+  }
+
+  @Test func togglePlayPauseMapsToItsCommand() {
+    let (controller, _) = makeController()
+    let center = MPRemoteCommandCenter.shared()
+
+    controller.enable(commands: [.togglePlayPause])
+
+    #expect(center.togglePlayPauseCommand.isEnabled)
+    #expect(!center.playCommand.isEnabled)
+    #expect(!center.pauseCommand.isEnabled)
   }
 
   @Test func changedJumpIntervalKeepsCommandEnabled() {

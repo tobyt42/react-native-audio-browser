@@ -95,6 +95,11 @@ extension HybridAudioBrowser: PlayerCallbacks, AVPlayerEngineCallbacks {
     dispatchRemote(handler: handleRemotePause, report: onRemotePause) { player?.pause() }
   }
 
+  public func remotePlayPause() {
+    // As Player.togglePlayback: pause only when playing, so a click after an error reloads.
+    if player?.playingState.playing == true { remotePause() } else { remotePlay() }
+  }
+
   public func remoteStop() {
     dispatchRemote(handler: handleRemoteStop, report: onRemoteStop) { player?.stop() }
   }

@@ -10,6 +10,9 @@
 
   func remotePause()
 
+  /// Headset single-click: pauses when playing, plays otherwise.
+  func remotePlayPause()
+
   func remoteStop()
 
   func remoteNext()

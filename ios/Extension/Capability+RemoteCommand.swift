@@ -22,6 +22,9 @@ extension PlayerCapabilities {
       (repeatMode, .changeRepeatMode),
       (playbackRate, .changePlaybackRate),
     ]
-    return Set(enabled.compactMap { $0.0 == false ? nil : $0.1 })
+    var commands = Set(enabled.compactMap { $0.0 == false ? nil : $0.1 })
+    // Headset and one-button remotes send togglePlayPause; enable it wherever play or pause is.
+    if play != false || pause != false { commands.insert(.togglePlayPause) }
+    return commands
   }
 }
