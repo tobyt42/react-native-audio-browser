@@ -9,6 +9,7 @@ import com.audiobrowser.model.PlayerSetupOptions
 import com.audiobrowser.silentWavUri
 import com.audiobrowser.util.TrackFactory
 import com.margelo.nitro.audiobrowser.LoopRange
+import com.margelo.nitro.audiobrowser.PlaybackPlayWhenReadyChangedEvent
 import com.margelo.nitro.audiobrowser.RepeatMode
 import java.lang.reflect.Proxy
 import java.time.Duration
@@ -59,15 +60,18 @@ class LoopRangeCaseTest {
       player.clearLoopRange()
       var changes = 0
       var sleepChanges = 0
+      var reportedIntent: Boolean? = null
       player.sleepTimer.clear()
       player.repeatMode = RepeatMode.OFF
       player.callbacks =
         Proxy.newProxyInstance(Callbacks::class.java.classLoader, arrayOf(Callbacks::class.java)) {
           _,
           method,
-          _ ->
+          args ->
           if (method.name == "onLoopRangeChanged") changes++
           if (method.name == "onSleepTimerChanged") sleepChanges++
+          if (method.name == "onPlaybackPlayWhenReadyChanged")
+            reportedIntent = (args!![0] as PlaybackPlayWhenReadyChangedEvent).playWhenReady
           if (method.returnType == Boolean::class.javaPrimitiveType) false else null
         } as Callbacks
       player.exoPlayer.clearMediaItems()
@@ -212,7 +216,10 @@ class LoopRangeCaseTest {
           when (key) {
             "repeatMode" ->
               assertEquals(name, value.jsonPrimitive.content, player.repeatMode.name.lowercase())
-            "playWhenReady" -> assertEquals(name, value.jsonPrimitive.boolean, player.playWhenReady)
+            "playWhenReady" -> {
+              assertEquals(name, value.jsonPrimitive.boolean, player.playWhenReady)
+              assertEquals(name + ": intent event", value.jsonPrimitive.boolean, reportedIntent)
+            }
             "sleepChanges" -> assertEquals(name, value.jsonPrimitive.int, sleepChanges)
             "sleepTimer" ->
               if (value is JsonNull) assertTrue(name, player.sleepTimer.get().isFirst)

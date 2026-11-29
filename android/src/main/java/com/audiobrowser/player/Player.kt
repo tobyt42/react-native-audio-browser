@@ -199,27 +199,37 @@ internal constructor(
     loopRange = null
     loopRangeMessage?.cancel()
     loopRangeMessage = null
+    exoPlayer.pauseAtEndOfMediaItems = false
     callbacks?.onLoopRangeChanged(LoopRangeChangedEvent(null))
     return true
   }
 
+  internal val isLoopRangeHoldingTrackEnd: Boolean
+    get() = loopRangeMessage != null && exoPlayer.pauseAtEndOfMediaItems
+
   internal fun armLoopRange() {
     loopRangeMessage?.cancel()
     loopRangeMessage = null
+    exoPlayer.pauseAtEndOfMediaItems = false
     val range = loopRange ?: return
     val requestedEndMs = (range.end * 1000).toLong()
     val durationMs = exoPlayer.duration
     val endMs = if (durationMs > 0) minOf(requestedEndMs, durationMs) else requestedEndMs
     if ((range.start * 1000).toLong() >= endMs) return
     if (exoPlayer.currentPosition >= endMs || exoPlayer.currentMediaItem == null) return
+    // Hold the item before Media3's native repeat/advance can run. The main-thread position
+    // message then either seeks back or consumes the end-of-track sleep timer.
+    exoPlayer.pauseAtEndOfMediaItems = durationMs > 0 && requestedEndMs >= durationMs
     loopRangeMessage =
       exoPlayer
         .createMessage { _, _ ->
           // Delivery is on main: this seek stays native and does not depend on progress events.
           if (loopRange === range) {
-            sleepTimer.onTrackEnd()
-            if (exoPlayer.playWhenReady) {
+            if (sleepTimer.onTrackEnd()) {
+              exoPlayer.seekTo(endMs)
+            } else if (exoPlayer.playWhenReady || isLoopRangeHoldingTrackEnd) {
               exoPlayer.seekTo((range.start * 1000).toLong())
+              exoPlayer.playWhenReady = true
               armLoopRange()
             }
           }
@@ -1652,6 +1662,7 @@ internal constructor(
 
   /** Every state change goes through here: it emits the change and the events that follow it. */
   internal fun setPlaybackState(state: PlaybackState) {
+    if (state == PlaybackState.ENDED && isLoopRangeHoldingTrackEnd) return
     if (state != playbackState) {
       val oldState = playbackState
       playbackState = state
