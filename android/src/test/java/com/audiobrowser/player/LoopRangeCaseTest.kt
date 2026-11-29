@@ -10,6 +10,7 @@ import com.audiobrowser.remote.FakeRemote
 import com.audiobrowser.silentWavUri
 import com.audiobrowser.util.TrackFactory
 import com.margelo.nitro.audiobrowser.LoopRange
+import com.margelo.nitro.audiobrowser.PlaybackPlayWhenReadyChangedEvent
 import com.margelo.nitro.audiobrowser.RemoteOutputsOptions
 import com.margelo.nitro.audiobrowser.RepeatMode
 import java.lang.reflect.Proxy
@@ -86,12 +87,19 @@ class LoopRangeCaseTest {
       player.pause()
       player.clearLoopRange()
       var changes = 0
+      var sleepChanges = 0
+      var reportedIntent: Boolean? = null
+      player.sleepTimer.clear()
+      player.repeatMode = RepeatMode.OFF
       player.callbacks =
         Proxy.newProxyInstance(Callbacks::class.java.classLoader, arrayOf(Callbacks::class.java)) {
           _,
           method,
-          _ ->
+          args ->
           if (method.name == "onLoopRangeChanged") changes++
+          if (method.name == "onSleepTimerChanged") sleepChanges++
+          if (method.name == "onPlaybackPlayWhenReadyChanged")
+            reportedIntent = (args!![0] as PlaybackPlayWhenReadyChangedEvent).playWhenReady
           if (method.returnType == Boolean::class.javaPrimitiveType) false else null
         } as Callbacks
       player.exoPlayer.clearMediaItems()
@@ -114,6 +122,18 @@ class LoopRangeCaseTest {
         var caughtError: Exception? = null
         try {
           when (step.getValue("action").jsonPrimitive.content) {
+            "sleepAfter" ->
+              player.sleepTimer.setAfter(step.getValue("seconds").jsonPrimitive.double)
+            "repeat" ->
+              player.repeatMode =
+                RepeatMode.valueOf(step.getValue("mode").jsonPrimitive.content.uppercase())
+            "sleepAtTrackEnd" -> player.sleepTimer.setEndOfTrack()
+            "advanceToPause" -> {
+              repeat((step.getValue("seconds").jsonPrimitive.double * 100).toInt()) {
+                if (player.playWhenReady) advance(0.01)
+              }
+              assertFalse(name + ": playback must pause", player.playWhenReady)
+            }
             "beginRemoteOutput" -> {
               resolutions.held = true
               player.setup(
@@ -276,6 +296,18 @@ class LoopRangeCaseTest {
         if (step["expect"]?.jsonObject?.containsKey("error") != true) assertNull(name, caughtError)
         step["expect"]?.jsonObject?.forEach { (key, value) ->
           when (key) {
+            "repeatMode" ->
+              assertEquals(name, value.jsonPrimitive.content, player.repeatMode.name.lowercase())
+            "playWhenReady" -> {
+              assertEquals(name, value.jsonPrimitive.boolean, player.playWhenReady)
+              assertEquals(name + ": intent event", value.jsonPrimitive.boolean, reportedIntent)
+            }
+            "sleepChanges" -> assertEquals(name, value.jsonPrimitive.int, sleepChanges)
+            "sleepTimer" ->
+              if (value is JsonNull) assertTrue(name, player.sleepTimer.get().isFirst)
+              else if (value.jsonPrimitive.content == "time")
+                assertTrue(name, player.sleepTimer.get().isSecond)
+              else assertTrue(name, player.sleepTimer.get().isThird)
             "activeTrack" ->
               assertEquals(
                 name,

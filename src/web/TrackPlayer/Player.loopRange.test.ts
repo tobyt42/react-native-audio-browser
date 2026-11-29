@@ -2,6 +2,7 @@
 
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { LoopRange } from '../../features/loopRange'
+import type { RepeatMode } from '../../features/queue/repeatMode'
 import type { Track } from '../../types'
 import cases from '../../../spec/loop-range-cases.json'
 import { FakeShakaPlayer } from '../__tests__/lifecycleHarness'
@@ -83,6 +84,7 @@ class TestPlayer extends NativeAudioBrowser {
 describe('Loop Range shared conformance', () => {
   let player: TestPlayer
   let changes: number
+  let sleepChanges: number
   let remoteSeek: (details: { seekTime: number }) => void
 
   beforeEach(async () => {
@@ -101,11 +103,14 @@ describe('Loop Range shared conformance', () => {
     player = new TestPlayer()
     await player.setup()
     changes = 0
+    sleepChanges = 0
+    player.onSleepTimerChanged = () => sleepChanges++
     player.onLoopRangeChanged = () => changes++
   })
 
   afterEach(() => {
     player.clearLoopRange()
+    player.clearSleepTimer()
     document.body.replaceChildren()
     vi.useRealTimers()
     vi.unstubAllGlobals()
@@ -144,12 +149,31 @@ describe('Loop Range shared conformance', () => {
           tracks?: string[]
           index?: number
           trackId?: string
+          mode?: RepeatMode
           expect?: Record<string, unknown>
         }
         let cleared: boolean | undefined
         let error: unknown
         try {
           switch (action.action) {
+            case 'sleepAfter':
+              player.setSleepTimer(action.seconds!)
+              break
+            case 'repeat':
+              player.setRepeatMode(action.mode!)
+              break
+            case 'sleepAtTrackEnd':
+              player.setSleepTimerToEndOfTrack()
+              break
+            case 'advanceToPause':
+              for (
+                let elapsed = 0;
+                elapsed < action.seconds! && player.playWhenReady;
+                elapsed += 0.01
+              )
+                player.advance(0.01)
+              expect(player.playWhenReady).toBe(false)
+              break
             case 'queue':
               player.setQueue(
                 action.tracks!.map((id) => player.track(id)),
@@ -237,6 +261,23 @@ describe('Loop Range shared conformance', () => {
           await player.completeLoad()
         for (const [key, value] of Object.entries(action.expect ?? {})) {
           switch (key) {
+            case 'repeatMode':
+              expect(player.getRepeatMode()).toBe(value)
+              break
+            case 'sleepTimer':
+              if (value === 'time')
+                expect(player.getSleepTimer()).toHaveProperty('time')
+              else
+                expect(player.getSleepTimer()).toEqual(
+                  value === 'end' ? { sleepWhenPlayedToEnd: true } : null
+                )
+              break
+            case 'sleepChanges':
+              expect(sleepChanges).toBe(value)
+              break
+            case 'playWhenReady':
+              expect(player.playWhenReady).toBe(value)
+              break
             case 'activeTrack':
               expect(player.getActiveTrack()?.id).toBe(value ?? undefined)
               break

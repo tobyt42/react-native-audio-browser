@@ -25,7 +25,7 @@ private struct LoopRangeCase: Decodable {
 }
 
 private struct LoopRangeStep: Decodable {
-  enum Action: String, Decodable { case set, clear, seek, seekBy, remoteSeek, play, advance, advanceToLoop, prepare, queue, next, previous, skip, loadTrack, endTrack, restore, favorite }
+  enum Action: String, Decodable { case set, clear, seek, seekBy, remoteSeek, play, advance, advanceToLoop, prepare, `repeat`, sleepAfter, sleepAtTrackEnd, advanceToPause, queue, next, previous, skip, loadTrack, endTrack, restore, favorite }
   struct Range: Decodable {
     let start: Double
     let end: Double
@@ -43,12 +43,22 @@ private struct LoopRangeStep: Decodable {
     let error: String?
     let activeTrack: String?
     let checksActiveTrack: Bool
+    let playWhenReady: Bool?
+    let sleepTimer: String?
+    let checksSleepTimer: Bool
+    let sleepChanges: Int?
+    let repeatMode: String?
 
-    enum CodingKeys: String, CodingKey { case range, position, positionAtLeast, positionAtMost, changes, cleared, error, activeTrack }
+    enum CodingKeys: String, CodingKey { case range, position, positionAtLeast, positionAtMost, changes, cleared, error, activeTrack, playWhenReady, sleepTimer, sleepChanges, repeatMode }
 
     init(from decoder: Decoder) throws {
-      try rejectUnknownKeys(decoder, allowed: ["range", "position", "positionAtLeast", "positionAtMost", "changes", "cleared", "error", "activeTrack"])
+      try rejectUnknownKeys(decoder, allowed: ["range", "position", "positionAtLeast", "positionAtMost", "changes", "cleared", "error", "activeTrack", "playWhenReady", "sleepTimer", "sleepChanges", "repeatMode"])
       let c = try decoder.container(keyedBy: CodingKeys.self)
+      repeatMode = try c.decodeIfPresent(String.self, forKey: .repeatMode)
+      playWhenReady = try c.decodeIfPresent(Bool.self, forKey: .playWhenReady)
+      checksSleepTimer = c.contains(.sleepTimer)
+      sleepTimer = try c.decodeIfPresent(String.self, forKey: .sleepTimer)
+      sleepChanges = try c.decodeIfPresent(Int.self, forKey: .sleepChanges)
       checksRange = c.contains(.range)
       range = try c.decodeIfPresent(Range.self, forKey: .range)
       position = try c.decodeIfPresent(Double.self, forKey: .position)
@@ -70,12 +80,13 @@ private struct LoopRangeStep: Decodable {
   let tracks: [String]?
   let index: Int?
   let trackId: String?
+  let mode: String?
   let expect: Expected?
 
-  enum CodingKeys: String, CodingKey { case action, range, position, offset, seconds, expect, tracks, index, trackId }
+  enum CodingKeys: String, CodingKey { case action, range, position, offset, seconds, expect, tracks, index, trackId, mode }
 
   init(from decoder: Decoder) throws {
-    try rejectUnknownKeys(decoder, allowed: ["action", "range", "position", "offset", "seconds", "expect", "tracks", "index", "trackId"])
+    try rejectUnknownKeys(decoder, allowed: ["action", "range", "position", "offset", "seconds", "expect", "tracks", "index", "trackId", "mode"])
     let c = try decoder.container(keyedBy: CodingKeys.self)
     action = try c.decode(Action.self, forKey: .action)
     range = try c.decodeIfPresent(Range.self, forKey: .range)
@@ -84,6 +95,7 @@ private struct LoopRangeStep: Decodable {
     seconds = try c.decodeIfPresent(Double.self, forKey: .seconds)
     tracks = try c.decodeIfPresent([String].self, forKey: .tracks)
     index = try c.decodeIfPresent(Int.self, forKey: .index)
+    mode = try c.decodeIfPresent(String.self, forKey: .mode)
     trackId = try c.decodeIfPresent(String.self, forKey: .trackId)
     expect = try c.decodeIfPresent(Expected.self, forKey: .expect)
   }
@@ -134,6 +146,11 @@ struct LoopRangeCaseTests {
         var caughtError: Error?
         do {
           switch step.action {
+          case .sleepAfter: try player.sleepTimerManager.set(seconds: #require(step.seconds))
+          case .repeat:
+            let mode = try #require(step.mode)
+            player.repeatMode = try #require(RepeatMode(fromString: mode))
+          case .sleepAtTrackEnd: player.sleepTimerManager.setToEndOfTrack()
           case .queue: try player.setQueue(#require(step.tracks).map(track), initialIndex: step.index ?? 0)
           case .next: player.next()
           case .previous: player.previous()
@@ -160,7 +177,7 @@ struct LoopRangeCaseTests {
           case .prepare:
             engine.duration = 30
             engine.emit(.durationChanged)
-          case .advance, .advanceToLoop:
+          case .advance, .advanceToLoop, .advanceToPause:
             var remaining = try #require(step.seconds)
             var crossings = 0
             var looped = false
@@ -194,6 +211,7 @@ struct LoopRangeCaseTests {
               }
             }
             if step.action == .advanceToLoop { #expect(looped) }
+            if step.action == .advanceToPause { #expect(!player.playWhenReady) }
           }
         } catch { caughtError = error }
         if let expectedError = step.expect?.error {
@@ -207,6 +225,14 @@ struct LoopRangeCaseTests {
         }
         guard let expected = step.expect else { continue }
         let context = Comment(rawValue: testCase.name)
+        if let mode = expected.repeatMode { #expect(player.repeatMode == RepeatMode(fromString: mode), context) }
+        if let intent = expected.playWhenReady { #expect(player.playWhenReady == intent, context) }
+        if let count = expected.sleepChanges { #expect(callbacks.sleepTimerChanges.count == count, context) }
+        if expected.checksSleepTimer {
+          if expected.sleepTimer == "end" { #expect(player.sleepTimerManager.willSleepWhenCurrentItemReachesEnd, context) }
+          else if expected.sleepTimer == "time" { #expect(player.sleepTimerManager.get() != nil && !player.sleepTimerManager.willSleepWhenCurrentItemReachesEnd, context) }
+          else { #expect(player.sleepTimerManager.get() == nil, context) }
+        }
         if expected.checksRange {
           #expect(player.loopRange?.start == expected.range?.start, context)
           #expect(player.loopRange?.end == expected.range?.end, context)
@@ -236,6 +262,25 @@ struct LoopRangeCaseTests {
     engine.emit(.playbackBoundaryReached(replacementBoundary))
     #expect(engine.seekCalls.isEmpty)
     #expect(player.loopRange == nil)
+  }
+
+  @Test func endOfTrackSleepWinsWhenItemEndArrivesBeforeBoundary() throws {
+    let engine = MockPlayerEngine()
+    engine.onSeek = { [weak engine] in engine?.currentTime = $0 }
+    let player = makePlayer(engine: engine)
+    try player.setQueue([Track(id: "a", src: "https://example.com/a.mp3")], playWhenReady: true)
+    engine.duration = 30
+    engine.emit(.itemPrepared(likelyToKeepUp: true))
+    try player.setLoopRange(LoopRange(start: 20, end: 40))
+    player.sleepTimerManager.setToEndOfTrack()
+    engine.currentTime = 30
+
+    engine.emit(.playedToEnd)
+
+    #expect(!player.playWhenReady)
+    #expect(engine.currentTime == 30)
+    #expect(player.sleepTimerManager.get() == nil)
+    #expect(player.loopRange?.start == 20)
   }
 
   @Test func seekingOutsideIgnoresOldBoundaryWhileTheSeekIsInFlight() throws {
