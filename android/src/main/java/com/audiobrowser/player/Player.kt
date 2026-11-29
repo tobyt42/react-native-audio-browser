@@ -1120,7 +1120,7 @@ internal constructor(
       // Gated like browsing, or voice search would be a way around the gate.
       val gateOutcome =
         audioBrowser.gateDecision(
-          NativeGateRequest(reason = GateReason.SEARCH, path = null, search = params)
+          NativeGateRequest(reason = GateReason.SEARCH, path = null, search = params, tracks = null)
         )
       if (gateOutcome.gated) {
         Timber.i("playFromSearch refused — request is gated")

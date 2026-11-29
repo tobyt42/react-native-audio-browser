@@ -55,6 +55,16 @@ describe('resolveGate (native→JS bridge)', () => {
     ).toEqual({ gated: true, gate: override })
   })
 
+  test('play request → resolver sees the tracks', async () => {
+    const tracks = [{ id: 'a', title: 'A', src: 'https://x/a.mp3' }]
+    const resolve = vi.fn(() => true)
+    setGate(chrome, resolve)
+    expect(
+      await (nativeBrowser as any).resolveGate({ reason: 'play', tracks })
+    ).toEqual({ gated: true })
+    expect(resolve).toHaveBeenCalledWith({ kind: 'play', tracks })
+  })
+
   test('no resolver (static) → every request gated', async () => {
     setGate(chrome)
     expect(
