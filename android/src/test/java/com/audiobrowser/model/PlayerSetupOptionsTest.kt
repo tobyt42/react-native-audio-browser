@@ -11,6 +11,7 @@ class PlayerSetupOptionsTest {
     NativeSetupPlayerOptions(
       android = null,
       ios = null,
+      web = null,
       options = null,
       autoUpdateNowPlayingMetadata = null,
       nowPlayingMetadataFormatter = null,

@@ -28,6 +28,7 @@ import com.audiobrowser.browser.unattributedArtworkSource
 import com.audiobrowser.cast.createCastRemote
 import com.audiobrowser.extension.NumberExt.Companion.toSeconds
 import com.audiobrowser.extension.identity
+import com.audiobrowser.model.AudioOffloadOptions
 import com.audiobrowser.model.PlayerSetupOptions
 import com.audiobrowser.model.PlayerUpdateOptions
 import com.audiobrowser.model.RetryPolicy
@@ -48,6 +49,7 @@ import com.audiobrowser.util.TrackFactory.setFavorite
 import com.audiobrowser.util.awaitOrTimeout
 import com.audiobrowser.util.isAutomotive
 import com.margelo.nitro.audiobrowser.AppKilledPlaybackBehavior
+import com.margelo.nitro.audiobrowser.ChannelMode
 import com.margelo.nitro.audiobrowser.FavoriteChangedEvent
 import com.margelo.nitro.audiobrowser.GateEvent
 import com.margelo.nitro.audiobrowser.GateReason
@@ -103,8 +105,9 @@ private val LIVE_CONNECTION_STATES =
 class Player
 internal constructor(
   internal val context: Context,
-  castRemote: (Context, String?) -> RemotePlayback?,
-  sonosRemote: (Context, CoroutineScope) -> RemotePlayback,
+  castRemote: (Context, String?) -> RemotePlayback? = ::createCastRemote,
+  sonosRemote: (Context, CoroutineScope) -> RemotePlayback = ::SonosRemote,
+  private val createChannelMixer: () -> ChannelMixer = ::ChannelModeAudioProcessor,
 ) {
   constructor(context: Context) : this(context, ::createCastRemote, ::SonosRemote)
 
@@ -444,6 +447,36 @@ internal constructor(
       sessionPlayer.volume = value
     }
 
+  /**
+   * The Channel Mode. A field of the Player rather than the engine, so it stays through track and
+   * queue changes, stop, reset and engine rebuilds. It applies in the local engine's sink only: a
+   * remote output plays the source unchanged, and the phone's engine applies it again on return.
+   * Offload skips the sink's processors, so a mode other than stereo turns it off; stereo brings
+   * back the setup's offload preferences.
+   */
+  var channelMode: ChannelMode = ChannelMode.STEREO
+    set(value) {
+      if (field == value) return
+      field = value
+      engineOptions?.let { applyChannelMode(it.audioOffload) }
+      callbacks?.onChannelModeChanged(value)
+    }
+
+  /**
+   * The local engine's mixer; a new one with each engine, as a sink's processors are not shared.
+   */
+  private lateinit var channelMixer: ChannelMixer
+
+  /**
+   * Hands [channelMode] to the local engine: its mixer, then its offload preferences from the
+   * setup's [audioOffload], so the mixer is ready when the renderer comes back in PCM. Not gated on
+   * [localEngine]: a remote never hears it.
+   */
+  private fun applyChannelMode(audioOffload: AudioOffloadOptions?) {
+    channelMixer.mode = channelMode
+    applyOffloadPreferences(exoPlayer, offloadPreferences(audioOffload, channelMode))
+  }
+
   var playbackSpeed: Float
     get() = sessionPlayer.playbackParameters.speed
     set(value) {
@@ -619,11 +652,13 @@ internal constructor(
       cache = null
     }
 
+    channelMixer = createChannelMixer()
     val engine =
       buildPlayerEngine(
         context,
         setupOptions,
         cache,
+        channelMixer,
         onLoadFailure = ::onLoadFailure,
         isCurrent = { it.mediaId == playingMediaId },
         resolveMediaConfig = { url, track -> browser?.getMediaRequestConfig(url, track) },
@@ -631,6 +666,8 @@ internal constructor(
     loadControl = engine.loadControl
     mediaFactory = engine.mediaFactory
     exoPlayer = engine.exoPlayer
+    // Before the carried playback is restored and prepared, so it starts in the mode.
+    applyChannelMode(setupOptions.audioOffload)
     // A reconnect the old loop held between connections: the engine is carried idle and unprepared.
     val heldIdle = retryLoop?.reconnecting == true && localEngine.isActive
     retryLoop?.suspend()

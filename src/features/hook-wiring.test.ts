@@ -47,6 +47,7 @@ const { useTimedMetadata } = await import('./metadata')
 const { useNowPlaying } = await import('./nowPlaying')
 const { useOutput } = await import('./output')
 const { useOptions } = await import('./player/options')
+const { useChannelMode } = await import('./playback/channelMode')
 const { usePlayingState } = await import('./playback/playing')
 const { usePlayWhenReady } = await import('./playback/playWhenReady')
 const { useProgress } = await import('./playback/progress')
@@ -198,6 +199,13 @@ const wirings: Wiring[] = [
     slot: 'onPlaybackPlayWhenReadyChanged',
     event: { playWhenReady: true },
     expected: true
+  },
+  {
+    name: 'useChannelMode',
+    hook: useChannelMode,
+    slot: 'onChannelModeChanged',
+    event: { mode: 'left' },
+    expected: 'left'
   },
   {
     name: 'useRepeatMode',

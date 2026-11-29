@@ -26,6 +26,9 @@ data class NativeSetupPlayerOptions(
   val ios: NativeIOSSetupOptions?,
   @DoNotStrip
   @Keep
+  val web: WebSetupOptions?,
+  @DoNotStrip
+  @Keep
   val options: NativeUpdateOptions?,
   @DoNotStrip
   @Keep
@@ -52,14 +55,15 @@ data class NativeSetupPlayerOptions(
   /**
    * Create a new instance of NativeSetupPlayerOptions from Kotlin
    */
-  constructor(android: NativeAndroidSetupOptions?, ios: NativeIOSSetupOptions?, options: NativeUpdateOptions?, autoUpdateNowPlayingMetadata: Boolean?, nowPlayingMetadataFormatter: ((params: FormatNowPlayingParams) -> Promise<NowPlayingUpdate?>)?, playWhenReady: Boolean?, repeatMode: RepeatMode?, retry: Variant_Boolean_RetryConfig?, keepSessionAliveOnError: Boolean?, remoteOutputs: RemoteOutputsOptions?):
-         this(android, ios, options, autoUpdateNowPlayingMetadata, nowPlayingMetadataFormatter?.let { Func_std__shared_ptr_Promise_std__optional_NowPlayingUpdate____FormatNowPlayingParams_java(it) }, playWhenReady, repeatMode, retry, keepSessionAliveOnError, remoteOutputs)
+  constructor(android: NativeAndroidSetupOptions?, ios: NativeIOSSetupOptions?, web: WebSetupOptions?, options: NativeUpdateOptions?, autoUpdateNowPlayingMetadata: Boolean?, nowPlayingMetadataFormatter: ((params: FormatNowPlayingParams) -> Promise<NowPlayingUpdate?>)?, playWhenReady: Boolean?, repeatMode: RepeatMode?, retry: Variant_Boolean_RetryConfig?, keepSessionAliveOnError: Boolean?, remoteOutputs: RemoteOutputsOptions?):
+         this(android, ios, web, options, autoUpdateNowPlayingMetadata, nowPlayingMetadataFormatter?.let { Func_std__shared_ptr_Promise_std__optional_NowPlayingUpdate____FormatNowPlayingParams_java(it) }, playWhenReady, repeatMode, retry, keepSessionAliveOnError, remoteOutputs)
 
   override fun equals(other: Any?): Boolean {
     if (this === other) return true
     if (other !is NativeSetupPlayerOptions) return false
     return Objects.deepEquals(this.android, other.android)
       && Objects.deepEquals(this.ios, other.ios)
+      && Objects.deepEquals(this.web, other.web)
       && Objects.deepEquals(this.options, other.options)
       && Objects.deepEquals(this.autoUpdateNowPlayingMetadata, other.autoUpdateNowPlayingMetadata)
       && Objects.deepEquals(this.nowPlayingMetadataFormatter, other.nowPlayingMetadataFormatter)
@@ -74,6 +78,7 @@ data class NativeSetupPlayerOptions(
     return arrayOf<Any?>(
       android,
       ios,
+      web,
       options,
       autoUpdateNowPlayingMetadata,
       nowPlayingMetadataFormatter,
@@ -93,8 +98,8 @@ data class NativeSetupPlayerOptions(
     @Keep
     @Suppress("unused")
     @JvmStatic
-    private fun fromCpp(android: NativeAndroidSetupOptions?, ios: NativeIOSSetupOptions?, options: NativeUpdateOptions?, autoUpdateNowPlayingMetadata: Boolean?, nowPlayingMetadataFormatter: Func_std__shared_ptr_Promise_std__optional_NowPlayingUpdate____FormatNowPlayingParams?, playWhenReady: Boolean?, repeatMode: RepeatMode?, retry: Variant_Boolean_RetryConfig?, keepSessionAliveOnError: Boolean?, remoteOutputs: RemoteOutputsOptions?): NativeSetupPlayerOptions {
-      return NativeSetupPlayerOptions(android, ios, options, autoUpdateNowPlayingMetadata, nowPlayingMetadataFormatter, playWhenReady, repeatMode, retry, keepSessionAliveOnError, remoteOutputs)
+    private fun fromCpp(android: NativeAndroidSetupOptions?, ios: NativeIOSSetupOptions?, web: WebSetupOptions?, options: NativeUpdateOptions?, autoUpdateNowPlayingMetadata: Boolean?, nowPlayingMetadataFormatter: Func_std__shared_ptr_Promise_std__optional_NowPlayingUpdate____FormatNowPlayingParams?, playWhenReady: Boolean?, repeatMode: RepeatMode?, retry: Variant_Boolean_RetryConfig?, keepSessionAliveOnError: Boolean?, remoteOutputs: RemoteOutputsOptions?): NativeSetupPlayerOptions {
+      return NativeSetupPlayerOptions(android, ios, web, options, autoUpdateNowPlayingMetadata, nowPlayingMetadataFormatter, playWhenReady, repeatMode, retry, keepSessionAliveOnError, remoteOutputs)
     }
   }
 }

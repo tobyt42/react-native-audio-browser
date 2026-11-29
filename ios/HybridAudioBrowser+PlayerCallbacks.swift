@@ -56,6 +56,11 @@ extension HybridAudioBrowser: PlayerCallbacks, AVPlayerEngineCallbacks {
     repeatModeChangedEmitter.emit(event)
   }
 
+  public func playerDidChangeChannelMode(_ event: ChannelModeChangedEvent) {
+    channelMode = event.mode
+    onChannelModeChanged(event)
+  }
+
   public func playerDidChangeShuffleEnabled(_ enabled: Bool) {
     onPlaybackShuffleModeChanged(enabled)
     shuffleChangedEmitter.emit(enabled)

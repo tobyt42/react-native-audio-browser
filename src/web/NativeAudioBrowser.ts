@@ -1,4 +1,6 @@
 import type {
+  ChannelMode,
+  ChannelModeChangedEvent,
   PlaybackErrorEvent,
   PlaybackError,
   RepeatMode as RepeatModeType,
@@ -186,6 +188,7 @@ export class NativeAudioBrowser
   onPlaybackRepeatModeChanged: (data: RepeatModeChangedEvent) => void = () => {}
   onPlaybackShuffleModeChanged: (enabled: boolean) => void = () => {}
   onSleepTimerChanged: (data: SleepTimerChangedEvent) => void = () => {}
+  onChannelModeChanged: (data: ChannelModeChangedEvent) => void = () => {}
   onPlaybackChanged: (data: Playback) => void = () => {}
   onRemoteJumpBackward: (event: RemoteJumpBackwardEvent) => void = () => {}
   onRemoteJumpForward: (event: RemoteJumpForwardEvent) => void = () => {}
@@ -970,6 +973,12 @@ export class NativeAudioBrowser
         repeatMode: mode
       })
     }
+  }
+
+  override setChannelMode(mode: ChannelMode): void {
+    if (mode === this.getChannelMode()) return
+    super.setChannelMode(mode)
+    this.onChannelModeChanged({ mode })
   }
 
   getShuffleEnabled(): boolean {

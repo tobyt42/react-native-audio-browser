@@ -9,6 +9,7 @@ import com.audiobrowser.model.PlayerSetupOptions
 import com.audiobrowser.remote.FakeReceiver
 import com.audiobrowser.remote.FakeRemote
 import com.audiobrowser.util.TrackFactory
+import com.margelo.nitro.audiobrowser.ChannelMode
 import com.margelo.nitro.audiobrowser.PlaybackState
 import com.margelo.nitro.audiobrowser.RemoteOutputsOptions
 import java.time.Duration
@@ -38,7 +39,9 @@ class PlayerCastTest {
       RuntimeEnvironment.getApplication(),
       castRemote = { _, _ -> remote },
       sonosRemote = { _, _ -> FakeRemote(looper) },
+      createChannelMixer = { FakeChannelMixer().also { mixers.add(it) } },
     )
+  private val mixers = mutableListOf<FakeChannelMixer>()
   private val receiver: FakeReceiver
     get() = remote.player
 
@@ -64,6 +67,18 @@ class PlayerCastTest {
   }
 
   @After fun release() = player.destroy()
+
+  @Test
+  fun `a remote output keeps the Channel Mode and the phone applies it on return`() {
+    player.channelMode = ChannelMode.LEFT
+
+    assertEquals(ChannelMode.LEFT, player.channelMode)
+    remote.endSession()
+    idleUntil("local") { player.localEngine.isActive }
+
+    assertEquals(ChannelMode.LEFT, player.channelMode)
+    assertEquals(ChannelMode.LEFT, mixers.last().mode)
+  }
 
   @Test
   fun `a receiver falling behind the live window is a remote error, not a local restart`() {
