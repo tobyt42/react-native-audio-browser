@@ -30,6 +30,7 @@ import {
   useEqualizerSettings,
   useOutput,
   useNowPlaying,
+  useLoopRange,
   usePlayingState,
   usePolledProgress,
   useRepeatMode,
@@ -38,6 +39,7 @@ import {
 } from 'react-native-audio-browser'
 import { DebugPanel } from './DebugPanel'
 import { EqualizerModal } from './EqualizerModal'
+import { LoopRangeModal, formatLoopTime } from './LoopRangeModal'
 import { SleepTimerModal } from './SleepTimerModal'
 
 type Props = {
@@ -63,6 +65,8 @@ function formatTime(seconds: number): string {
 export function FullScreenPlayer({ visible, onClose }: Props) {
   const [showEqualizer, setShowEqualizer] = useState(false)
   const [showSleepTimer, setShowSleepTimer] = useState(false)
+  const [showLoopRange, setShowLoopRange] = useState(false)
+  const loopRange = useLoopRange()
   const track = useActiveTrack()
   const nowPlaying = useNowPlaying()
   const playingState = usePlayingState()
@@ -211,6 +215,33 @@ export function FullScreenPlayer({ visible, onClose }: Props) {
           </View>
 
           {/* Secondary Controls */}
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel="Edit Loop Range"
+            onPress={() => setShowLoopRange(true)}
+            style={styles.loopRangeButton}
+          >
+            <Icon
+              name="repeat"
+              iconStyle="solid"
+              size={20}
+              color={loopRange ? '#007AFF' : '#ffffff'}
+            />
+            <View style={{ flex: 1 }}>
+              <Text style={styles.loopRangeTitle}>Loop Range</Text>
+              <Text style={styles.loopRangeSubtitle}>
+                {loopRange
+                  ? `${formatLoopTime(loopRange.start)} to ${formatLoopTime(loopRange.end)}`
+                  : 'Repeat a passage'}
+              </Text>
+            </View>
+            <Icon
+              name="chevron-right"
+              iconStyle="solid"
+              size={14}
+              color="#888888"
+            />
+          </Pressable>
           <View style={styles.secondaryControls}>
             {track && (
               <Pressable
@@ -332,6 +363,12 @@ export function FullScreenPlayer({ visible, onClose }: Props) {
           visible={showSleepTimer}
           onClose={() => setShowSleepTimer(false)}
         />
+        {showLoopRange && (
+          <LoopRangeModal
+            key={track?.id ?? track?.src ?? 'no-track'}
+            onClose={() => setShowLoopRange(false)}
+          />
+        )}
 
         {__DEV__ && <DebugPanel />}
       </View>
@@ -534,6 +571,16 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     gap: 8
   },
+  loopRangeButton: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 14,
+    padding: 14,
+    borderRadius: 10,
+    backgroundColor: '#1c1c1e'
+  },
+  loopRangeTitle: { color: '#ffffff', fontSize: 16, fontWeight: '600' },
+  loopRangeSubtitle: { color: '#aaaaaa', fontSize: 13, marginTop: 3 },
   secondaryButton: {
     padding: 10
   },
