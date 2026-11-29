@@ -17,6 +17,7 @@ import androidx.media3.database.StandaloneDatabaseProvider
 import androidx.media3.datasource.cache.LeastRecentlyUsedCacheEvictor
 import androidx.media3.datasource.cache.SimpleCache
 import androidx.media3.exoplayer.ExoPlayer
+import androidx.media3.exoplayer.PlayerMessage
 import androidx.media3.session.MediaLibraryService
 import androidx.media3.session.MediaSession
 import com.audiobrowser.AudioBrowser
@@ -55,6 +56,8 @@ import com.margelo.nitro.audiobrowser.GateEvent
 import com.margelo.nitro.audiobrowser.GateReason
 import com.margelo.nitro.audiobrowser.ImageContext
 import com.margelo.nitro.audiobrowser.ImageSource
+import com.margelo.nitro.audiobrowser.LoopRange
+import com.margelo.nitro.audiobrowser.LoopRangeChangedEvent
 import com.margelo.nitro.audiobrowser.NativeGateRequest
 import com.margelo.nitro.audiobrowser.NowPlayingMetadata
 import com.margelo.nitro.audiobrowser.Playback
@@ -70,6 +73,7 @@ import com.margelo.nitro.audiobrowser.Track
 import java.io.File
 import java.io.IOException
 import java.util.concurrent.TimeUnit
+import kotlin.coroutines.CoroutineContext
 import kotlin.time.Duration.Companion.seconds
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
@@ -107,6 +111,7 @@ internal constructor(
   internal val context: Context,
   castRemote: (Context, String?) -> RemotePlayback? = ::createCastRemote,
   sonosRemote: (Context, CoroutineScope) -> RemotePlayback = ::SonosRemote,
+  remoteResolveContext: CoroutineContext = Dispatchers.IO,
   private val createChannelMixer: () -> ChannelMixer = ::ChannelModeAudioProcessor,
 ) {
   constructor(context: Context) : this(context, ::createCastRemote, ::SonosRemote)
@@ -153,6 +158,74 @@ internal constructor(
       onChanged = { callbacks?.onSleepTimerChanged(it) },
     )
 
+  private var loopRange: LoopRange? = null
+  private var loopRangeMessage: PlayerMessage? = null
+
+  fun getLoopRange(): LoopRange? = loopRange
+
+  fun setLoopRange(range: LoopRange) {
+    require(range.start.isFinite() && range.end.isFinite()) {
+      "Loop Range positions must be finite"
+    }
+    require(range.start >= 0 && range.end >= 0) { "Loop Range positions must not be negative" }
+    require(range.start < range.end) { "Loop Range start must be less than end" }
+    require(localEngine.isActive) { "Loop Range is not available on a Remote Output" }
+    val track = requireNotNull(currentTrack) { "Loop Range requires an Active Track" }
+    require(track.live != true) { "Loop Range is not available for a live Active Track" }
+    loopRange = range
+    callbacks?.onLoopRangeChanged(LoopRangeChangedEvent(range))
+    armLoopRange()
+  }
+
+  fun clearLoopRange(): Boolean {
+    if (loopRange == null) return false
+    loopRange = null
+    loopRangeMessage?.cancel()
+    loopRangeMessage = null
+    exoPlayer.pauseAtEndOfMediaItems = false
+    callbacks?.onLoopRangeChanged(LoopRangeChangedEvent(null))
+    return true
+  }
+
+  internal val isLoopRangeHoldingTrackEnd: Boolean
+    get() = loopRangeMessage != null && exoPlayer.pauseAtEndOfMediaItems
+
+  internal fun armLoopRange() {
+    loopRangeMessage?.cancel()
+    loopRangeMessage = null
+    exoPlayer.pauseAtEndOfMediaItems = false
+    val range = loopRange ?: return
+    val requestedEndMs = (range.end * 1000).toLong()
+    val durationMs = exoPlayer.duration
+    val endMs = if (durationMs > 0) minOf(requestedEndMs, durationMs) else requestedEndMs
+    if ((range.start * 1000).toLong() >= endMs) return
+    if (exoPlayer.currentPosition >= endMs || exoPlayer.currentMediaItem == null) return
+    // Hold the item before Media3's native repeat/advance can run. The main-thread position
+    // message then either seeks back or consumes the end-of-track sleep timer.
+    exoPlayer.pauseAtEndOfMediaItems = durationMs > 0 && requestedEndMs >= durationMs
+    loopRangeMessage =
+      exoPlayer
+        .createMessage { _, _ ->
+          // Delivery is on main: this seek stays native and does not depend on progress events.
+          if (loopRange === range) {
+            if (sleepTimer.onTrackEnd()) {
+              exoPlayer.seekTo(endMs)
+            } else if (exoPlayer.playWhenReady || isLoopRangeHoldingTrackEnd) {
+              exoPlayer.seekTo((range.start * 1000).toLong())
+              exoPlayer.playWhenReady = true
+              armLoopRange()
+            }
+          }
+        }
+        .setLooper(Looper.getMainLooper())
+        .setPosition(
+          exoPlayer.currentMediaItemIndex,
+          if (durationMs > 0 && requestedEndMs >= durationMs) C.TIME_END_OF_SOURCE else endMs,
+        )
+        .setDeleteAfterDelivery(true)
+        .send()
+  }
+
   /** The local engine. Rebuilt when the engine options change. */
   internal lateinit var exoPlayer: ExoPlayer
     private set
@@ -175,6 +248,7 @@ internal constructor(
       ::resolveRemoteUrls,
       castRemote,
       sonosRemote,
+      remoteResolveContext,
       localHeld = { retryLoop?.reconnecting == true },
     )
 
@@ -753,6 +827,7 @@ internal constructor(
 
   /** Replaces the current track, keeping the rest of the queue; on an empty queue, adds it. */
   fun load(track: Track) {
+    clearLoopRange()
     if (sessionPlayer.mediaItemCount == 0) {
       add(track)
     } else {
@@ -832,6 +907,7 @@ internal constructor(
     sourcePath: String? = null,
   ) {
     val mediaItems = TrackFactory.toMedia3(tracks).toMutableList()
+    clearLoopRange()
     sessionPlayer.setMediaItems(mediaItems, startIndex, startPositionMs)
     // While remote, the queue plays in list order.
     if (mediaItems.isNotEmpty()) {
@@ -1383,6 +1459,7 @@ internal constructor(
 
   /** Every state change goes through here: it emits the change and the events that follow it. */
   internal fun setPlaybackState(state: PlaybackState) {
+    if (state == PlaybackState.ENDED && isLoopRangeHoldingTrackEnd) return
     if (state != playbackState) {
       val oldState = playbackState
       playbackState = state

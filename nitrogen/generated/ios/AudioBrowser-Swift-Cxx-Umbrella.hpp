@@ -90,6 +90,10 @@ namespace margelo::nitro::audiobrowser { struct ImageQueryParams; }
 namespace margelo::nitro::audiobrowser { enum class ImageShape; }
 // Forward declaration of `ImageSource` to properly resolve imports.
 namespace margelo::nitro::audiobrowser { struct ImageSource; }
+// Forward declaration of `LoopRangeChangedEvent` to properly resolve imports.
+namespace margelo::nitro::audiobrowser { struct LoopRangeChangedEvent; }
+// Forward declaration of `LoopRange` to properly resolve imports.
+namespace margelo::nitro::audiobrowser { struct LoopRange; }
 // Forward declaration of `MediaReference` to properly resolve imports.
 namespace margelo::nitro::audiobrowser { enum class MediaReference; }
 // Forward declaration of `MediaRequestConfig` to properly resolve imports.
@@ -259,6 +263,8 @@ namespace margelo::nitro::audiobrowser { struct WebSetupOptions; }
 #include "ImageQueryParams.hpp"
 #include "ImageShape.hpp"
 #include "ImageSource.hpp"
+#include "LoopRange.hpp"
+#include "LoopRangeChangedEvent.hpp"
 #include "MediaReference.hpp"
 #include "MediaRequestConfig.hpp"
 #include "MediaTransformParams.hpp"

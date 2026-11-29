@@ -54,6 +54,8 @@ import com.margelo.nitro.audiobrowser.Gate
 import com.margelo.nitro.audiobrowser.GateDecision
 import com.margelo.nitro.audiobrowser.GateEvent
 import com.margelo.nitro.audiobrowser.HybridAudioBrowserSpec
+import com.margelo.nitro.audiobrowser.LoopRange
+import com.margelo.nitro.audiobrowser.LoopRangeChangedEvent
 import com.margelo.nitro.audiobrowser.MediaRequestConfig
 import com.margelo.nitro.audiobrowser.NativeBrowserConfiguration
 import com.margelo.nitro.audiobrowser.NativeGateRequest
@@ -296,6 +298,7 @@ class AudioBrowser : HybridAudioBrowserSpec(), ServiceConnection {
   override var onNowPlayingChanged: (NowPlayingMetadata) -> Unit = {}
   override var onOnlineChanged: (Boolean) -> Unit = {}
   override var onEqualizerChanged: (EqualizerSettings) -> Unit = {}
+  override var onLoopRangeChanged: (LoopRangeChangedEvent) -> Unit = {}
   override var onSleepTimerChanged: (SleepTimer?) -> Unit = {}
   override var onChannelModeChanged: (ChannelModeChangedEvent) -> Unit = {}
   override var onBatteryWarningPendingChanged: (BatteryWarningPendingChangedEvent) -> Unit = {}
@@ -1075,6 +1078,13 @@ class AudioBrowser : HybridAudioBrowserSpec(), ServiceConnection {
   // MARK: Sleep Timer
   // ============================================================================
 
+  override fun setLoopRange(range: LoopRange) =
+    commandPlayer("setLoopRange") { it.setLoopRange(range) }
+
+  override fun getLoopRange(): LoopRange? = readPlayer(null) { it.getLoopRange() }
+
+  override fun clearLoopRange(): Boolean = readPlayer(false) { it.clearLoopRange() }
+
   override fun getSleepTimer(): SleepTimer =
     readPlayer(SleepTimer.create(NullType.NULL)) { it.sleepTimer.get() }
 
@@ -1436,6 +1446,10 @@ class AudioBrowser : HybridAudioBrowserSpec(), ServiceConnection {
 
       override fun onEqualizerChanged(settings: EqualizerSettings) {
         post { this@AudioBrowser.onEqualizerChanged(settings) }
+      }
+
+      override fun onLoopRangeChanged(event: LoopRangeChangedEvent) {
+        post { this@AudioBrowser.onLoopRangeChanged(event) }
       }
 
       override fun onSleepTimerChanged(timer: SleepTimer?) {
