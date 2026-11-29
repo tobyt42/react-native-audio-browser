@@ -36,12 +36,14 @@ private struct Config: RequestFields, Equatable {
 
 @Suite("RequestLayer")
 struct RequestLayerTests {
+  /// @canon spec-an-overrides-field-wins-and-a-missing-one-keeps-the-base
   @Test func mergeLetsTheOverrideWinFieldByField() {
     let base = Config(method: "GET", path: "/a", baseUrl: "https://a", userAgent: "base")
     let merged = RequestLayer.merge(base, Config(path: "/b", userAgent: "over"))
     #expect(merged == Config(method: "GET", path: "/b", baseUrl: "https://a", userAgent: "over"))
   }
 
+  /// @canon spec-headers-and-query-merge-key-by-key
   @Test func mergeCombinesHeadersAndQueryByKey() {
     let base = Config(headers: ["A": "1", "B": "1"], query: ["x": "1"])
     let merged = RequestLayer.merge(base, Config(headers: ["B": "2"], query: ["y": "2"]))
@@ -49,17 +51,20 @@ struct RequestLayerTests {
     #expect(merged.query == ["x": "1", "y": "2"])
   }
 
+  /// @canon spec-an-overrides-field-wins-and-a-missing-one-keeps-the-base
   @Test func anEmptyOverrideChangesNothing() {
     let base = Config(method: "POST", path: "/a", baseUrl: "https://a", headers: ["A": "1"])
     #expect(RequestLayer.merge(base, Config()) == base)
   }
 
+  /// @canon spec-a-layers-static-path-keeps-the-base-path
   @Test func applyStaticKeepsTheBasePath() {
     let base = Config(path: "/page", baseUrl: "https://a")
     let applied = RequestLayer.applyStatic(Config(path: "/ignored", baseUrl: "https://b"), to: base)
     #expect(applied == Config(path: "/page", baseUrl: "https://b"))
   }
 
+  /// @canon spec-a-transform-replaces-its-layers-static-fields
   @Test func transformsWinCompletelyInOrder() async throws {
     let base = Config(path: "/page", baseUrl: "https://a", headers: ["A": "1"])
     let layer = Config(baseUrl: "https://static")
@@ -94,12 +99,14 @@ struct RequestLayerTests {
     }
   }
 
+  /// @canon spec-a-cancelled-transform-stays-a-cancellation
   @Test func aCancelledTransformStaysACancellation() async {
     await #expect(throws: CancellationError.self) {
       _ = try await RequestLayer.apply(Config(), transforms: [{ _ in throw CancellationError() }], to: Config())
     }
   }
 
+  /// @canon spec-resolvesync-wins-over-resolve
   @Test func mergeResolvedLetsSyncWin() {
     let asyncResolved = Config(baseUrl: "https://async", userAgent: "ASYNC")
     let syncResolved = Config(userAgent: "SYNC")
@@ -146,9 +153,9 @@ struct RequestLayerTests {
   private func media(
     over base: Config = Config(path: "/stream.mp3"),
     requestLayer: nonisolated(nonsending)(Config) async throws -> Config = { $0 },
-    resolve: nonisolated(nonsending)() async -> Config? = { nil },
+    resolve: nonisolated(nonsending)() async throws -> Config? = { nil },
     mediaLayer: nonisolated(nonsending)(Config) async throws -> Config = { $0 },
-    onSkip: (RequestLayer.MediaLayer, any Error) -> Void = { _, _ in },
+    onSkip: (RequestLayer.SkippedLayer, any Error) -> Void = { _, _ in },
   ) async throws -> Config {
     try await RequestLayer.media(
       over: base, requestLayer: requestLayer, resolve: resolve, mediaLayer: mediaLayer,
@@ -156,6 +163,7 @@ struct RequestLayerTests {
     )
   }
 
+  /// @canon spec-media-is-built-from-the-request-layer-then-the-media-layer-then-resolve
   @Test func theMediaLayerAppliesOverTheRequestLayerAndTheResolvedConfigOverBoth() async throws {
     var order: [String] = []
     let result = try await media(
@@ -167,8 +175,9 @@ struct RequestLayerTests {
     #expect(result == Config(path: "/stream.mp3", baseUrl: "https://cdn", headers: ["A": "1"], userAgent: "resolved"))
   }
 
+  /// @canon spec-a-throwing-request-layer-leaves-the-media-layer-and-resolve
   @Test func aThrowingRequestLayerStillAppliesTheMediaLayerAndTheResolvedConfigToTheBase() async throws {
-    var skipped: [RequestLayer.MediaLayer] = []
+    var skipped: [RequestLayer.SkippedLayer] = []
     let result = try await media(
       requestLayer: { _ in throw LayerFailed() },
       resolve: { Config(userAgent: "resolved") },
@@ -181,6 +190,7 @@ struct RequestLayerTests {
     #expect(result.userAgent == "resolved")
   }
 
+  /// @canon spec-a-cancelled-transform-stays-a-cancellation
   @Test func aCancelledRequestLayerStaysACancellationAndRunsNoLaterLayer() async {
     var later = false
     await #expect(throws: CancellationError.self) {
@@ -193,8 +203,9 @@ struct RequestLayerTests {
     #expect(!later)
   }
 
+  /// @canon spec-a-throwing-media-transform-keeps-the-request-layer
   @Test func aThrowingMediaLayerFallsBackToTheRequestLayerAndStillAppliesTheResolvedConfig() async throws {
-    var skipped: [RequestLayer.MediaLayer] = []
+    var skipped: [RequestLayer.SkippedLayer] = []
     let result = try await media(
       requestLayer: { RequestLayer.merge($0, Config(baseUrl: "https://api", headers: ["Auth": "t"], userAgent: "shared")) },
       resolve: { Config(query: ["sig": "s"]) },
@@ -205,6 +216,7 @@ struct RequestLayerTests {
     #expect(result == Config(path: "/stream.mp3", baseUrl: "https://api", headers: ["Auth": "t"], query: ["sig": "s"], userAgent: "shared"))
   }
 
+  /// @canon spec-a-cancelled-transform-stays-a-cancellation
   @Test func aCancelledMediaLayerStaysACancellationAndRunsNoResolve() async {
     var resolved = false
     await #expect(throws: CancellationError.self) {
@@ -213,23 +225,66 @@ struct RequestLayerTests {
     #expect(!resolved)
   }
 
+  /// @canon spec-a-throwing-media-resolve-keeps-the-layers
+  @Test func aThrowingResolveFallsBackToTheMediaLayer() async throws {
+    var skipped: [RequestLayer.SkippedLayer] = []
+    let result = try await media(
+      resolve: { throw LayerFailed() },
+      mediaLayer: { RequestLayer.applyStatic(Config(baseUrl: "https://cdn"), to: $0) },
+      onSkip: { layer, _ in skipped.append(layer) },
+    )
+    #expect(skipped == [.resolve])
+    #expect(result == Config(path: "/stream.mp3", baseUrl: "https://cdn"))
+  }
+
+  /// @canon spec-a-cancelled-media-resolve-stays-a-cancellation
+  @Test func aCancelledResolveStaysACancellation() async {
+    var skipped: [RequestLayer.SkippedLayer] = []
+    await #expect(throws: CancellationError.self) {
+      try await media(resolve: { throw CancellationError() }, onSkip: { layer, _ in skipped.append(layer) })
+    }
+    #expect(skipped.isEmpty)
+  }
+
   // MARK: - artwork
 
   private func artwork(
     _ artwork: Config = Config(),
     over base: Config = Config(path: "/art.png"),
+    requestLayer: nonisolated(nonsending)(Config) async throws -> Config = { $0 },
     resolve: (nonisolated(nonsending)() async throws -> Config?)? = nil,
     trackHasArtwork: Bool = true,
     sizeQuery: [String: String] = [:],
     transforms: [nonisolated(nonsending)(Config) async throws -> Config] = [],
     id: String? = nil,
+    onSkip: (RequestLayer.SkippedLayer, any Error) -> Void = { _, _ in },
   ) async throws -> Config? {
     try await RequestLayer.artwork(
-      artwork, over: base, resolve: resolve, trackHasArtwork: trackHasArtwork,
-      sizeQuery: sizeQuery, transforms: transforms, id: id,
+      artwork, over: base, requestLayer: requestLayer, resolve: resolve,
+      trackHasArtwork: trackHasArtwork, sizeQuery: sizeQuery, transforms: transforms, id: id,
+      onSkip: onSkip,
     )
   }
 
+  /// @canon spec-a-throwing-request-layer-leaves-the-artwork-layer
+  @Test func aThrowingRequestLayerLeavesTheArtworkConfigOverTheBase() async throws {
+    var skipped: [RequestLayer.SkippedLayer] = []
+    let result = try await artwork(
+      Config(baseUrl: "https://img"),
+      requestLayer: { _ in throw LayerFailed() },
+      onSkip: { layer, _ in skipped.append(layer) },
+    )
+    #expect(skipped == [.request])
+    #expect(result == Config(path: "/art.png", baseUrl: "https://img"))
+  }
+
+  @Test func aCancelledArtworkRequestLayerStaysACancellation() async {
+    await #expect(throws: CancellationError.self) {
+      try await artwork(requestLayer: { _ in throw CancellationError() })
+    }
+  }
+
+  /// @canon spec-an-artwork-layers-static-path-replaces-the-artworks-path
   @Test func artworkStaticFieldsMergeOverTheBasePathIncluded() async throws {
     let result = try await artwork(
       Config(path: "/artwork/{id}", baseUrl: "https://img", headers: ["B": "2"]),

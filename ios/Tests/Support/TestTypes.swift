@@ -156,7 +156,11 @@ final class MockPlayerEngine: PlayerEngine {
   var updateRemoteShuffleModeCalls: [Bool] = []
   var updateSkipAvailabilityCalls: [(canNext: Bool, canPrevious: Bool)] = []
 
-  func primeNowPlaying() { primeCount += 1 }
+  func primeNowPlaying() {
+    primeCount += 1
+    onSeamCall?("primeNowPlaying")
+  }
+
   func loadNowPlayingMetadata(for track: Track) { loadNowPlayingMetadataCalls.append(track) }
   func clearNowPlaying() { clearNowPlayingCallCount += 1 }
   func updateRemoteRepeatMode(_ mode: RepeatMode) { updateRemoteRepeatModeCalls.append(mode) }
@@ -169,6 +173,7 @@ final class MockPlayerEngine: PlayerEngine {
   var nowPlayingTrackChangedCount = 0
   var appliedTimedMetadata: [TimedMetadata] = []
   var activateCount = 0
+  var otherAudioPlaying = false
   var cancelReleaseCount = 0
   var scheduleReleaseCount = 0
   var activateRequesters: [AudioSessionPlayer] = []
@@ -232,6 +237,8 @@ extension MockPlayerEngine: AudioSessionControlling {
     detached.append(player)
     onSeamCall?("detach")
   }
+
+  var isOtherAudioPlaying: Bool { otherAudioPlaying }
 }
 
 /// A Player whose retry loop sees a play intent of `retries`, or the real one when `retries` is
@@ -353,6 +360,18 @@ func makeRetryLoop(givesUp: Bool = false, delay: TimeInterval = 0) -> RetryLoop 
   )) : .first(true))
   loop.playIntentChanged(true)
   return loop
+}
+
+/// An enabled RetryLoop on a `VirtualClock`, which gives up on the first connection that delivers
+/// nothing when `givesUp`.
+@MainActor
+func makeVirtualRetryLoop(givesUp: Bool = false, online: Bool = true) -> (RetryLoop, VirtualClock) {
+  let clock = VirtualClock()
+  let loop = RetryLoop(online: online, clock: clock)
+  loop.updatePolicy(from: givesUp ? .second(RetryConfig(
+    maxRetries: 0, maxRetryDurationMs: nil, firstConnectMaxRetryDurationMs: nil,
+  )) : .first(true))
+  return (loop, clock)
 }
 
 /// Real time, plus every wait skipped so far: a test need not sit out the waits between connects.
