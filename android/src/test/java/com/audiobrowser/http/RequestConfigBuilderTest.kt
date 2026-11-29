@@ -6,19 +6,34 @@ import com.audiobrowser.TestFixtures.throwingTransform
 import com.audiobrowser.TestFixtures.throwingTransformSync
 import com.audiobrowser.TestFixtures.transformableConfig
 import com.audiobrowser.browser.CallbackException
+import com.audiobrowser.util.FALLBACK_TIMEOUT
 import com.audiobrowser.util.JsPromise
 import com.margelo.nitro.audiobrowser.Func_std__shared_ptr_Promise_std__shared_ptr_Promise_RequestConfig_____RequestConfig_std__optional_std__unordered_map_std__string__std__string__
 import com.margelo.nitro.audiobrowser.HttpMethod
 import com.margelo.nitro.audiobrowser.RequestConfig
 import com.margelo.nitro.core.Promise
+import java.util.concurrent.TimeoutException
 import kotlin.time.Duration.Companion.seconds
+import kotlinx.coroutines.async
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.test.advanceTimeBy
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.*
 import org.junit.Test
 
 class RequestConfigBuilderTest {
+
+  private fun answer(config: RequestConfig): Promise<RequestConfig> =
+    JsPromise<RequestConfig>().apply { resolve(config) }.promise
+
+  private fun nested(config: RequestConfig): Promise<Promise<RequestConfig>> =
+    JsPromise<Promise<RequestConfig>>().apply { resolve(answer(config)) }.promise
+
+  private fun silentNested(): Promise<Promise<RequestConfig>> =
+    JsPromise<Promise<RequestConfig>>()
+      .apply { resolve(JsPromise<RequestConfig>().promise) }
+      .promise
 
   @Test
   fun `buildHttpRequest should use defaults when config fields are null`() = runTest {
@@ -87,6 +102,7 @@ class RequestConfigBuilderTest {
     assertEquals("application/json", result.contentType)
   }
 
+  /** @canon spec-an-overrides-field-wins-and-a-missing-one-keeps-the-base */
   @Test
   fun `mergeConfig should override base with specific values`() {
     val base =
@@ -123,6 +139,7 @@ class RequestConfigBuilderTest {
     assertEquals("OverrideAgent", result.userAgent)
   }
 
+  /** @canon spec-an-overrides-field-wins-and-a-missing-one-keeps-the-base */
   @Test
   fun `mergeConfig should preserve base values when override is null`() {
     val base =
@@ -159,6 +176,7 @@ class RequestConfigBuilderTest {
     assertEquals("BaseAgent", result.userAgent)
   }
 
+  /** @canon spec-headers-and-query-merge-key-by-key */
   @Test
   fun `mergeConfig should merge headers and query parameters`() {
     val base =
@@ -292,25 +310,94 @@ class RequestConfigBuilderTest {
     )
   }
 
+  /** @canon spec-resolvesync-wins-over-resolve */
   @Test
-  fun `composeResolved merges async then sync with sync winning`() {
+  fun `resolveConfig merges resolveSync's config over resolve's`() = runTest {
     val async =
       RequestConfig(null, null, "https://async.example.com", null, null, null, null, "ASYNC")
     val sync = RequestConfig(null, null, null, null, null, null, null, "SYNC")
 
-    val merged = RequestConfigBuilder.composeResolved(async, sync)
+    val resolved =
+      RequestConfigBuilder.resolveConfig({ nested(async) }, { answer(sync) }, TestFixtures.track())
 
-    assertEquals("SYNC", merged?.userAgent)
-    assertEquals("https://async.example.com", merged?.baseUrl)
+    assertEquals("SYNC", resolved?.userAgent)
+    assertEquals("https://async.example.com", resolved?.baseUrl)
   }
 
+  /** @canon spec-a-transform-or-resolve-that-never-answers-falls-back-after-10-s */
   @Test
-  fun `composeResolved returns the single present side, or null for neither`() {
-    val cfg = RequestConfig(null, null, null, null, null, null, null, "ONLY")
+  fun `a resolve that never answers fails at FALLBACK_TIMEOUT`() =
+    runTest(timeout = 5.seconds) {
+      val resolved =
+        backgroundScope.async {
+          runCatching {
+            RequestConfigBuilder.resolveConfig({ silentNested() }, null, TestFixtures.track())
+          }
+        }
 
-    assertEquals("ONLY", RequestConfigBuilder.composeResolved(cfg, null)?.userAgent)
-    assertEquals("ONLY", RequestConfigBuilder.composeResolved(null, cfg)?.userAgent)
-    assertNull(RequestConfigBuilder.composeResolved(null, null))
+      advanceTimeBy(FALLBACK_TIMEOUT - 1.seconds)
+      runCurrent()
+      assertFalse(resolved.isCompleted)
+      advanceTimeBy(2.seconds)
+      runCurrent()
+
+      assertTrue(resolved.await().exceptionOrNull() is TimeoutException)
+    }
+
+  /** @canon spec-an-async-transform-runs-before-transformsync */
+  @Test
+  fun `applyTransforms hands transformSync the config transform returned`() = runTest {
+    val base = RequestConfig(null, "/base", null, null, null, null, null, null)
+    var seenBySync: RequestConfig? = null
+
+    val transformed =
+      RequestConfigBuilder.applyTransforms(
+        base,
+        { nested(it.copy(path = "/async")) },
+        {
+          seenBySync = it
+          answer(it.copy(userAgent = "SYNC"))
+        },
+      )
+
+    assertEquals("/async", seenBySync?.path)
+    assertEquals("/async", transformed.path)
+    assertEquals("SYNC", transformed.userAgent)
+  }
+
+  /** @canon spec-a-transform-or-resolve-that-never-answers-falls-back-after-10-s */
+  @Test
+  fun `a transform that never answers fails at FALLBACK_TIMEOUT`() =
+    runTest(timeout = 5.seconds) {
+      val base = RequestConfig(null, "/base", null, null, null, null, null, null)
+      val transformed =
+        backgroundScope.async {
+          runCatching { RequestConfigBuilder.applyTransforms(base, { silentNested() }, null) }
+        }
+
+      advanceTimeBy(FALLBACK_TIMEOUT - 1.seconds)
+      runCurrent()
+      assertFalse(transformed.isCompleted)
+      advanceTimeBy(2.seconds)
+      runCurrent()
+
+      assertTrue(transformed.await().exceptionOrNull() is TimeoutException)
+    }
+
+  @Test
+  fun `resolveConfig gives the one callback's config, or null with neither`() = runTest {
+    val cfg = RequestConfig(null, null, null, null, null, null, null, "ONLY")
+    val track = TestFixtures.track()
+
+    assertEquals(
+      "ONLY",
+      RequestConfigBuilder.resolveConfig({ nested(cfg) }, null, track)?.userAgent,
+    )
+    assertEquals(
+      "ONLY",
+      RequestConfigBuilder.resolveConfig(null, { answer(cfg) }, track)?.userAgent,
+    )
+    assertNull(RequestConfigBuilder.resolveConfig(null, null, track))
   }
 
   @Test
@@ -337,6 +424,7 @@ class RequestConfigBuilderTest {
       assertEquals("base-ua", merged.userAgent)
     }
 
+  /** @canon spec-a-layers-static-path-keeps-the-base-path */
   @Test
   fun `mergeConfig TransformableRequestConfig carries the base path over a static layer path`() =
     runTest {
@@ -407,6 +495,7 @@ class RequestConfigBuilderTest {
     assertEquals(base, RequestConfigBuilder.mergeConfigOrBase(base, layer))
   }
 
+  /** @canon spec-a-throwing-media-transform-keeps-the-request-layer */
   @Test
   fun `mergeConfigOrBase MediaRequestConfig skips a layer whose transform throws`() = runTest {
     val base =
@@ -417,6 +506,7 @@ class RequestConfigBuilderTest {
     assertEquals("/stream.mp3", merged.path)
   }
 
+  /** @canon spec-a-cancelled-transform-stays-a-cancellation */
   @Test
   fun `a transform cancelled while JS is silent hands back no config`() =
     runTest(timeout = 5.seconds) {
@@ -450,6 +540,7 @@ class RequestConfigBuilderTest {
       assertFalse(returned)
     }
 
+  /** @canon spec-a-cancelled-media-resolve-stays-a-cancellation */
   @Test
   fun `a media resolve cancelled while JS is silent hands back no config`() =
     runTest(timeout = 5.seconds) {

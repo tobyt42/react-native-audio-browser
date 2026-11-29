@@ -103,6 +103,7 @@ class PlayerListener(private val player: Player) : MediaPlayer.Listener {
 
   override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
     if (reason != MediaPlayer.MEDIA_ITEM_TRANSITION_REASON_REPEAT) player.clearLoopRange()
+    player.liveConnectionDropped = false
     val lastPosition = player.oldPosition.toSeconds()
     val event =
       PlaybackActiveTrackChangedEvent(
@@ -202,6 +203,7 @@ class PlayerListener(private val player: Player) : MediaPlayer.Listener {
     if (left) {
       connectionEnded = false
       player.restoredUnprepared = false
+      player.liveConnectionDropped = false
       player.resetPlayedSinceConnect()
     }
     val loop = player.retryLoop
@@ -347,14 +349,11 @@ class PlayerListener(private val player: Player) : MediaPlayer.Listener {
   }
 
   override fun onRepeatModeChanged(repeatMode: Int) {
-    val mode = RepeatModeFactory.fromMedia3(repeatMode)
-    player.callbacks?.onPlaybackRepeatModeChanged(mode)
-    player.playbackStateStore.repeatMode = mode
+    player.callbacks?.onPlaybackRepeatModeChanged(RepeatModeFactory.fromMedia3(repeatMode))
   }
 
   override fun onShuffleModeEnabledChanged(shuffleModeEnabled: Boolean) {
     player.callbacks?.onPlaybackShuffleModeChanged(shuffleModeEnabled)
-    player.playbackStateStore.shuffleEnabled = shuffleModeEnabled
   }
 
   override fun onPlaybackParametersChanged(playbackParameters: PlaybackParameters) {

@@ -8,7 +8,6 @@ import android.os.Handler
 import android.os.IBinder
 import android.os.Looper
 import androidx.annotation.Keep
-import androidx.car.app.connection.CarConnection
 import androidx.lifecycle.DefaultLifecycleObserver
 import androidx.lifecycle.LifecycleOwner
 import androidx.lifecycle.ProcessLifecycleOwner
@@ -37,6 +36,7 @@ import com.audiobrowser.player.RegistrationTimeouts
 import com.audiobrowser.util.BatteryOptimizationHelper
 import com.audiobrowser.util.BatteryWarningStore
 import com.audiobrowser.util.BrowserPathHelper
+import com.audiobrowser.util.CarConnectionState
 import com.audiobrowser.util.OutputMonitor
 import com.audiobrowser.util.OutputSwitcher
 import com.audiobrowser.util.SystemVolumeMonitor
@@ -265,7 +265,7 @@ class AudioBrowser : HybridAudioBrowserSpec(), ServiceConnection {
   private var connectionReady = CompletableDeferred<Unit>()
 
   // Staged by setup options or by setters called before the player exists; last write wins, and
-  // [applyPendingPlayerState] consumes them.
+  // [applySetupState] consumes them.
   private var pendingPlayWhenReady: Boolean? = null
   private var pendingRepeatMode: RepeatMode? = null
 
@@ -833,14 +833,14 @@ class AudioBrowser : HybridAudioBrowserSpec(), ServiceConnection {
 
   // MARK: Car connection (Android Auto / Android Automotive)
 
-  override fun isCarConnected(): Boolean = carConnected
+  override fun isCarConnected(): Boolean = CarConnectionState.connected
 
   override var onCarConnectedChanged: (Boolean) -> Unit = {}
     set(value) {
       field = value
       carConnectionTarget.set(value)
       // The car may have connected before this runtime subscribed (mirrors iOS).
-      value(carConnected)
+      value(CarConnectionState.connected)
     }
 
   // ============================================================================
@@ -1240,22 +1240,19 @@ class AudioBrowser : HybridAudioBrowserSpec(), ServiceConnection {
   }
 
   /**
-   * [applyPendingPlayerState], restoring the last session when the setup asks to and [player] has
+   * Consumes staged setup state, restoring the last session when the setup asks to and [player] has
    * no queue. The restore overrides the staged intent and runs after setup returns, so setup never
    * waits on its expansion.
    */
   private fun applySetupState(player: Player) {
-    val clearGeneration = PlaybackStateStore.clearGeneration
-    val session =
-      PlaybackRestore.sessionForSetup(player, setupOptions?.restore == true, pendingRepeatMode)
-    pendingPlayWhenReady = PlaybackRestore.setupIntent(pendingPlayWhenReady, session)
-    applyPendingPlayerState(player)
-    if (session == null) return
-    PlaybackRestore.start(
+    val repeatMode = pendingRepeatMode.also { pendingRepeatMode = null }
+    val playWhenReady = pendingPlayWhenReady.also { pendingPlayWhenReady = null }
+    PlaybackRestore.applySetup(
       player,
-      session,
-      clearGeneration,
-      mainScope,
+      restore = setupOptions?.restore == true,
+      repeatMode = repeatMode,
+      playWhenReady = playWhenReady,
+      scope = mainScope,
       expand = { state ->
         try {
           PlaybackRestore.expand(state) { player.awaitBrowser(null).browserManager }
@@ -1265,18 +1262,6 @@ class AudioBrowser : HybridAudioBrowserSpec(), ServiceConnection {
       },
       isCurrent = { connectedService?.player === player },
     )
-  }
-
-  // Consumes what it applies, so a later re-setup does not replay stale state.
-  private fun applyPendingPlayerState(player: Player) {
-    pendingRepeatMode?.let {
-      player.repeatMode = it
-      pendingRepeatMode = null
-    }
-    pendingPlayWhenReady?.let {
-      player.applySetupPlayWhenReady(it)
-      pendingPlayWhenReady = null
-    }
   }
 
   override fun onServiceDisconnected(name: ComponentName) {
@@ -1535,14 +1520,15 @@ class AudioBrowser : HybridAudioBrowserSpec(), ServiceConnection {
     }
 
   companion object {
-    // Process-wide, from androidx.car.app CarConnection, observed once per process: instances are
-    // re-created on each JS reload, and a per-instance observeForever would leak each one. The
-    // latest instance's callback is the single target (mirrors iOS).
-    @Volatile private var carConnected = false
-    // Compare-and-set, not @Volatile: a disposing instance clears the slot only if it still owns
-    // it, and a replacement may be claiming it at the same moment.
+    // The latest instance's callback is the single target of [CarConnectionState] (mirrors iOS):
+    // instances are re-created on each JS reload. Compare-and-set, not @Volatile: a disposing
+    // instance clears the slot only if it still owns it, and a replacement may be claiming it at
+    // the same moment.
     private val carConnectionTarget = AtomicReference<((Boolean) -> Unit)?>(null)
-    private var carConnectionObserverStarted = false
+
+    init {
+      CarConnectionState.listen { carConnectionTarget.get()?.invoke(it) }
+    }
 
     // The instance the current JS runtime uses: Nitro keeps no registry for teardown to find it in.
     private val current = AtomicReference<AudioBrowser?>(null)
@@ -1557,17 +1543,7 @@ class AudioBrowser : HybridAudioBrowserSpec(), ServiceConnection {
     }
 
     private fun startCarConnectionObserver(context: Context, handler: Handler) {
-      // LiveData observation is main-thread only, which also keeps the start guard on one thread.
-      handler.post {
-        if (carConnectionObserverStarted) return@post
-        carConnectionObserverStarted = true
-        CarConnection(context.applicationContext).type.observeForever { type ->
-          val connected = type != CarConnection.CONNECTION_TYPE_NOT_CONNECTED
-          if (connected == carConnected) return@observeForever
-          carConnected = connected
-          carConnectionTarget.get()?.invoke(connected)
-        }
-      }
+      handler.post { CarConnectionState.start(context) }
     }
   }
 }

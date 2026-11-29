@@ -14,7 +14,10 @@ import type { FavoriteManager } from './FavoriteManager'
 import type { NavigationErrorManager } from './NavigationErrorManager'
 import { getTrackIdentity } from '../../utils/getTrackIdentity'
 import { assertedNotNullish } from '../../utils/validation'
-import { RequestConfigBuilder } from '../http/RequestConfigBuilder'
+import {
+  awaitAsyncConfig,
+  RequestConfigBuilder
+} from '../http/RequestConfigBuilder'
 import { SimpleRouter } from '../SimpleRouter'
 import { BrowserPathHelper } from '../util/BrowserPathHelper'
 import { GenerationMemo } from '../util/GenerationMemo'
@@ -72,8 +75,15 @@ export class BrowserManager {
   /**
    * Handles navigation errors by extracting error details and setting the navigation error.
    * Extracts code, message, and statusCode from typed errors, or falls back to generic network error.
+   * Does nothing once a navigation newer than `navigationId` has started, so a
+   * late failure never lands on the page the user moved to.
    */
-  private handleNavigationError(error: unknown, path: string): void {
+  private handleNavigationError(
+    error: unknown,
+    path: string,
+    navigationId: number
+  ): void {
+    if (navigationId !== this.currentNavigationId) return
     if (
       error &&
       typeof error === 'object' &&
@@ -250,7 +260,7 @@ export class BrowserManager {
       const isSearchPath = path.startsWith(BrowserPathHelper.SEARCH_PATH_PREFIX)
       let content = isSearchPath
         ? await this.resolveSearchContent(path)
-        : await this.resolveContent(path)
+        : await this.resolveContent(path, navigationId)
 
       // Check if this is still the current navigation before applying result
       if (navigationId !== this.currentNavigationId) {
@@ -293,7 +303,7 @@ export class BrowserManager {
         (r) => r.path === '__tabs__'
       )
       if (tabsRoute) {
-        const tabs = await this.queryTabs()
+        const tabs = await this.queryTabs(navigationId)
 
         // Check again before applying tabs
         if (navigationId !== this.currentNavigationId) {
@@ -313,7 +323,7 @@ export class BrowserManager {
       this._content = undefined
       this.onContentChanged(undefined)
 
-      this.handleNavigationError(error, path)
+      this.handleNavigationError(error, path, navigationId)
     }
   }
 
@@ -461,6 +471,8 @@ export class BrowserManager {
    * @param path The path being navigated to
    * @param routeParams Extracted route parameters
    * @param errorContext Context string for error logging
+   * @param navigationId The navigation this resolution serves; its errors
+   *   apply only while that navigation is current
    * @returns ResolvedTrack or undefined if resolution fails
    */
   private async resolveRouteContent(
@@ -483,7 +495,8 @@ export class BrowserManager {
     },
     path: string,
     routeParams: Record<string, string>,
-    errorContext: string
+    errorContext: string,
+    navigationId: number
   ): Promise<ResolvedTrack | undefined> {
     // Handle callback-based route
     if (route.browseCallback) {
@@ -493,10 +506,13 @@ export class BrowserManager {
       )
       if ('error' in result) {
         console.error(`${errorContext} browse error:`, result.error)
-        this.navigationErrorManager.setNavigationError(
-          'callback-error',
-          result.error,
-          path
+        this.handleNavigationError(
+          {
+            code: 'callback-error' satisfies NavigationErrorType,
+            message: result.error
+          },
+          path,
+          navigationId
         )
         return undefined
       }
@@ -523,7 +539,7 @@ export class BrowserManager {
         )
       } catch (error: unknown) {
         console.error(`Failed to resolve ${errorContext}:`, error)
-        this.handleNavigationError(error, path)
+        this.handleNavigationError(error, path, navigationId)
         return undefined
       }
     }
@@ -547,13 +563,31 @@ export class BrowserManager {
   > {
     return this.requestLayer.value(async () => {
       const { requestResolver, request } = this._configuration
-      return requestResolver ? fromCallback(requestResolver) : request
+      return requestResolver
+        ? fromCallback(() => awaitAsyncConfig(requestResolver()))
+        : request
     })
   }
 
   /**
+   * {@link resolvedRequestConfig} for media and artwork, where a failing
+   * resolver costs only its own layer: `undefined` once it rejects. Mirrors
+   * Android's `resolvedRequestConfigOrNull`.
+   */
+  async resolvedRequestConfigOrNone(
+    what: string
+  ): Promise<TransformableRequestConfig | undefined> {
+    try {
+      return await this.resolvedRequestConfig()
+    } catch (e) {
+      console.error(`Failed to resolve the request layer for ${what}`, e)
+      return undefined
+    }
+  }
+
+  /**
    * `track`'s artwork through the resolved request layer and `artworkConfig`,
-   * else the `artwork` config. Rejects when the request layer's resolver does.
+   * else the `artwork` config.
    */
   async resolveArtworkSource(
     track: Track,
@@ -563,7 +597,7 @@ export class BrowserManager {
   ): Promise<ImageSource | undefined> {
     return RequestConfigBuilder.resolveArtworkSourceAsync(
       track,
-      await this.resolvedRequestConfig(),
+      await this.resolvedRequestConfigOrNone('artwork'),
       artworkConfig,
       imageContext
     )
@@ -579,7 +613,9 @@ export class BrowserManager {
   > {
     return this.browseLayer.value(async () => {
       const { browseResolver, browse } = this._configuration
-      return browseResolver ? fromCallback(browseResolver) : browse
+      return browseResolver
+        ? fromCallback(() => awaitAsyncConfig(browseResolver()))
+        : browse
     })
   }
 
@@ -600,15 +636,17 @@ export class BrowserManager {
   ): Promise<ResolvedTrack> {
     const request = await this.resolvedRequestConfig()
     const browse = await this.resolvedBrowseConfig()
-    const merged = await RequestConfigBuilder.applyLayers(
-      { path },
-      [
-        request,
-        // fall back to the route's kind config when no browse layer is configured
-        browse ?? kindConfig,
-        routeConfig
-      ],
-      params
+    const merged = await fromCallback(() =>
+      RequestConfigBuilder.applyLayers(
+        { path },
+        [
+          request,
+          // fall back to the route's kind config when no browse layer is configured
+          browse ?? kindConfig,
+          routeConfig
+        ],
+        params
+      )
     )
     const response = await this.httpClient.executeRequest(merged)
     return assertBrowsePageShape(response, path)
@@ -627,10 +665,12 @@ export class BrowserManager {
     queryParams: Record<string, string>
   ): Promise<Track[]> {
     const request = await this.resolvedRequestConfig()
-    const merged = await RequestConfigBuilder.applyLayers(
-      { path: searchConfig.path, query: queryParams },
-      [request, searchConfig],
-      queryParams
+    const merged = await fromCallback(() =>
+      RequestConfigBuilder.applyLayers(
+        { path: searchConfig.path, query: queryParams },
+        [request, searchConfig],
+        queryParams
+      )
     )
     const response = await this.httpClient.executeRequest(merged)
     return parseSearchResponse(response)
@@ -642,7 +682,8 @@ export class BrowserManager {
    * sectioned shape — `children` sugar is normalized away at this seam.
    */
   private async resolveContent(
-    path: string
+    path: string,
+    navigationId: number
   ): Promise<ResolvedTrack | undefined> {
     const routes = this._configuration.routes
 
@@ -678,7 +719,8 @@ export class BrowserManager {
             matchedRoute,
             path,
             routeMatch.params,
-            'Route'
+            'Route',
+            navigationId
           )
         }
       }
@@ -690,7 +732,8 @@ export class BrowserManager {
           defaultRoute,
           path,
           { path },
-          'Default route'
+          'Default route',
+          navigationId
         )
       }
     }
@@ -716,7 +759,7 @@ export class BrowserManager {
         )
       } catch (error: unknown) {
         console.error('Failed to resolve default browse content:', error)
-        this.handleNavigationError(error, path)
+        this.handleNavigationError(error, path, navigationId)
         return undefined
       }
     }
@@ -725,9 +768,9 @@ export class BrowserManager {
   }
 
   /**
-   * Queries tabs from the __tabs__ route.
+   * Queries tabs from the __tabs__ route, for the navigation `navigationId`.
    */
-  private async queryTabs(): Promise<Track[]> {
+  private async queryTabs(navigationId: number): Promise<Track[]> {
     const tabsRoute = this._configuration.routes?.find(
       (r) => r.path === '__tabs__'
     )
@@ -735,7 +778,13 @@ export class BrowserManager {
       return []
     }
 
-    const result = await this.resolveRouteContent(tabsRoute, '/', {}, 'Tabs')
+    const result = await this.resolveRouteContent(
+      tabsRoute,
+      '/',
+      {},
+      'Tabs',
+      navigationId
+    )
     // Tabs are a flat list, not a page — a sectioned tabs source flattens.
     const tabs = result ? flattenSections(result.sections) : []
 
@@ -801,11 +850,15 @@ export class BrowserManager {
   ): Promise<{ tracks: Track[]; selectedIndex: number } | undefined> {
     const trackId = BrowserPathHelper.extractTrackId(contextualPath)
     if (!trackId) return undefined
+    const navigationId = this.currentNavigationId
 
     try {
       // Resolve the parent container to get all siblings
       const parentPath = BrowserPathHelper.stripTrackId(contextualPath)
-      const parentResolvedTrack = await this.resolveContent(parentPath)
+      const parentResolvedTrack = await this.resolveContent(
+        parentPath,
+        navigationId
+      )
       const rawSections = parentResolvedTrack?.sections
 
       if (!rawSections || rawSections.every((s) => s.children.length === 0)) {

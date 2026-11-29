@@ -228,6 +228,8 @@ class LoopRangeCaseTest {
                   queueIndex = player.currentIndex,
                 ),
                 null,
+                restoreRepeatMode = true,
+                restoreShuffle = true,
               )
               settle()
             }

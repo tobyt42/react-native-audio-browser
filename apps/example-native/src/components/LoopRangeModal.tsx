@@ -1,7 +1,6 @@
 import Slider from '@react-native-community/slider'
 import React, { useState } from 'react'
 import {
-  Linking,
   Modal,
   ScrollView,
   StyleSheet,
@@ -21,10 +20,6 @@ import {
   usePlayingState,
   usePolledProgress
 } from 'react-native-audio-browser'
-import {
-  LOOP_RANGE_DEMO_ID,
-  LOOP_RANGE_DEMO_SOURCE
-} from '../utils/loopRangeDemo'
 
 export function formatLoopTime(seconds: number): string {
   const tenths = Math.max(0, Math.round(seconds * 10))
@@ -207,16 +202,6 @@ export function LoopRangeModal({ onClose }: { onClose: () => void }) {
               {unavailable ?? error}
             </Text>
           )}
-          {track?.id === LOOP_RANGE_DEMO_ID && (
-            <TouchableOpacity
-              accessibilityRole="link"
-              onPress={() => Linking.openURL(LOOP_RANGE_DEMO_SOURCE)}
-            >
-              <Text style={styles.credit}>
-                Public-domain piano: Paul Pitman / Musopen. Source and credits
-              </Text>
-            </TouchableOpacity>
-          )}
         </ScrollView>
       </View>
     </Modal>
@@ -259,6 +244,5 @@ const styles = StyleSheet.create({
   },
   buttonText: { color: '#ffffff', fontSize: 16, fontWeight: '600' },
   disabled: { opacity: 0.4 },
-  error: { color: '#ff6b6b', fontSize: 15, lineHeight: 22 },
-  credit: { color: '#409CFF', fontSize: 13, lineHeight: 20 }
+  error: { color: '#ff6b6b', fontSize: 15, lineHeight: 22 }
 })

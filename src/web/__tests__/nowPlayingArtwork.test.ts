@@ -158,20 +158,20 @@ describe('now-playing artwork on the OS media controls', () => {
     expect(sessionArtwork()).toBe('https://img.example.com/art/8.jpg')
   })
 
-  it('shows no artwork when the request layer fails to resolve', async () => {
+  it('resolves the artwork without the request layer when that fails to resolve', async () => {
     vi.spyOn(console, 'error').mockImplementation(() => {})
     h.browser.configuration = {
       requestResolver: () => Promise.reject(new Error('token refresh failed')),
-      artwork: {}
+      artwork: { baseUrl: 'https://img.example.com' }
     }
 
     h.browser.load(relative)
     await h.flush()
 
-    expect(session.metadata).not.toBeNull()
-    expect(sessionArtwork()).toBeUndefined()
+    expect(sessionArtwork()).toBe('https://img.example.com/art/7.jpg')
   })
 
+  /** @canon spec-a-throwing-browse-resolver-leaves-the-request-layer-to-media-and-search */
   it('resolves the artwork when the browse layer fails to resolve', async () => {
     vi.spyOn(console, 'error').mockImplementation(() => {})
     h.browser.configuration = {
@@ -187,6 +187,24 @@ describe('now-playing artwork on the OS media controls', () => {
     expect(sessionArtwork()).toBe('https://img.example.com/art/7.jpg')
   })
 
+  /** @canon spec-a-throwing-request-layer-leaves-the-artwork-layer */
+  it('resolves an absolute artwork when the request resolver fails', async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => {})
+    h.browser.configuration = {
+      requestResolver: () => Promise.reject(new Error('signed out')),
+      artwork: {}
+    }
+
+    h.browser.load({
+      ...relative,
+      artwork: 'https://img.example.com/art/7.jpg'
+    })
+    await h.flush()
+
+    expect(sessionArtwork()).toBe('https://img.example.com/art/7.jpg')
+  })
+
+  /** @canon spec-a-browse-resolver-that-never-answers-does-not-hold-media-and-search */
   it('resolves the artwork while the browse layer has yet to resolve', async () => {
     h.browser.configuration = {
       requestResolver: () =>
