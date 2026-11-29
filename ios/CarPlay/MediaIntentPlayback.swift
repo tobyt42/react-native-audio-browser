@@ -73,7 +73,7 @@ enum MediaIntentPlayback {
       reference: criteria.reference == .my ? .my : .unknown,
     )
     guard await browser.browseGate.decide(
-      NativeGateRequest(reason: .search, path: nil, search: params),
+      NativeGateRequest(reason: .search, path: nil, search: params, tracks: nil),
       report: { browser.onGate($0) },
     ) == nil else {
       logger.info("search refused — gated")
