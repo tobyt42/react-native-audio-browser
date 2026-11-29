@@ -26,6 +26,7 @@ import { NavigationErrorView } from '../components/NavigationErrorView'
 import { SectionTileRow, TrackListItem } from '../components/TrackListItem'
 import { useBrowserHistory } from '../hooks/useBrowserHistory'
 import { useDebouncedValue } from '../hooks/useDebouncedValue'
+import { LOOP_RANGE_DEMO_ID } from '../utils/loopRangeDemo'
 import { SearchScreen } from './SearchScreen'
 
 type Screen = 'browser' | 'search'
@@ -121,7 +122,10 @@ export function BrowserScreen() {
               isActive={
                 item.track.src != null && activeTrack?.src === item.track.src
               }
-              onPress={() => navigate(item.track)}
+              onPress={() => {
+                navigate(item.track)
+                if (item.track.id === LOOP_RANGE_DEMO_ID) setShowPlayer(true)
+              }}
             />
           )
       }

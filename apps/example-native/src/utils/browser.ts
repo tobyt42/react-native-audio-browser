@@ -19,6 +19,7 @@ import {
 } from '../api/radio-garden'
 import { streamServerSection, urlTrack } from '../api/stream-server'
 import { fetchFavorites, setupFavorites } from '../favorites'
+import { loopRangeDemo } from './loopRangeDemo'
 import { styleLabRoutes } from './style-lab'
 import { throttle } from './throttle'
 
@@ -67,6 +68,7 @@ const configuration: BrowserConfiguration = {
       title: 'Library',
       carPlaySiriListButton: 'top',
       sections: [
+        { title: 'Loop Range demo', children: [loopRangeDemo] },
         archiveLibrarySection,
         radioGardenLibrarySection,
         streamServerSection,
