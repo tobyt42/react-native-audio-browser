@@ -80,6 +80,7 @@ export class Player {
   private loopRange?: LoopRange
   private loopRangeFrame?: number
   private loopRangePosition = 0
+  private loopRangePausedAtEnd = false
   onLoopRangeChanged: (event: LoopRangeChangedEvent) => void = () => {}
   protected hasInitialized = false
   protected element?: HTMLMediaElement
@@ -200,9 +201,13 @@ export class Player {
     // timeupdate still observes playback when the browser suspends frames.
     element.addEventListener('timeupdate', () => this.checkLoopRange())
     element.addEventListener('seeked', () => {
+      this.loopRangePausedAtEnd = false
       this.loopRangePosition = element.currentTime
     })
-    element.addEventListener('playing', () => this.startLoopRangeFrames())
+    element.addEventListener('playing', () => {
+      this.loopRangePausedAtEnd = false
+      this.startLoopRangeFrames()
+    })
     element.addEventListener('pause', () => {
       // A track playing out fires `pause` and then `ended`. Only the `ended`
       // is meaningful — reporting `paused` first flashes a state Android never
@@ -639,6 +644,7 @@ export class Player {
     }
     const element = this.requireElement()
     element.currentTime += offset
+    this.loopRangePausedAtEnd = false
     this.loopRangePosition = element.currentTime
   }
 
@@ -649,6 +655,7 @@ export class Player {
     }
     const element = this.requireElement()
     element.currentTime = seconds
+    this.loopRangePausedAtEnd = false
     this.loopRangePosition = seconds
   }
 
@@ -663,6 +670,7 @@ export class Player {
     if (this.current.live) {
       throw new Error('Loop Range is not available for a live Active Track')
     }
+    this.loopRangePausedAtEnd = false
     this.loopRange = { ...range }
     this.loopRangePosition = this.element?.currentTime ?? 0
     this.onLoopRangeChanged({ range: this.getLoopRange() })
@@ -675,6 +683,7 @@ export class Player {
 
   public clearLoopRange(): boolean {
     if (!this.loopRange) return false
+    this.loopRangePausedAtEnd = false
     this.loopRange = undefined
     this.cancelLoopRangeFrame()
     this.onLoopRangeChanged({ range: undefined })
@@ -684,6 +693,7 @@ export class Player {
   private checkLoopRange(): boolean {
     const element = this.element
     const range = this.loopRange
+    if (this.loopRangePausedAtEnd) return true
     if (!element || !range || !this.playWhenReady || this._isStopped)
       return false
     const end =
@@ -697,14 +707,20 @@ export class Player {
       this.loopRangePosition < end &&
       position >= end
     ) {
-      this.seekTo(range.start)
-      if (element.ended) this.play()
+      this.onLoopRangeEnd()
+      this.loopRangePausedAtEnd = !this.playWhenReady
+      if (this.playWhenReady) {
+        this.seekTo(range.start)
+        if (element.ended) this.play()
+      }
       return true
     } else {
       this.loopRangePosition = position
     }
     return false
   }
+
+  protected onLoopRangeEnd(): void {}
 
   private startLoopRangeFrames(): void {
     if (

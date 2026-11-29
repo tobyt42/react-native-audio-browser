@@ -678,6 +678,330 @@
           }
         }
       ]
+    },
+    {
+      "name": "the end-of-track sleep timer pauses at an interior Loop Range end",
+      "steps": [
+        {
+          "action": "queue",
+          "tracks": ["a", "b"]
+        },
+        {
+          "action": "set",
+          "range": {
+            "start": 1,
+            "end": 2
+          }
+        },
+        {
+          "action": "seek",
+          "position": 1.5
+        },
+        {
+          "action": "play"
+        },
+        {
+          "action": "sleepAtTrackEnd",
+          "expect": {
+            "sleepTimer": "end",
+            "sleepChanges": 1
+          }
+        },
+        {
+          "action": "advanceToPause",
+          "seconds": 2,
+          "expect": {
+            "position": 2,
+            "playWhenReady": false,
+            "sleepTimer": null,
+            "sleepChanges": 2,
+            "activeTrack": "a",
+            "range": {
+              "start": 1,
+              "end": 2
+            },
+            "changes": 1
+          }
+        },
+        {
+          "action": "advance",
+          "seconds": 1,
+          "expect": {
+            "position": 2,
+            "playWhenReady": false
+          }
+        }
+      ]
+    },
+    {
+      "name": "a Loop Range to the track end wins over repeat mode off",
+      "steps": [
+        {
+          "action": "queue",
+          "tracks": ["a", "b"]
+        },
+        {
+          "action": "repeat",
+          "mode": "off"
+        },
+        {
+          "action": "set",
+          "range": {
+            "start": 20,
+            "end": 30
+          }
+        },
+        {
+          "action": "seek",
+          "position": 29.5
+        },
+        {
+          "action": "play"
+        },
+        {
+          "action": "advanceToLoop",
+          "seconds": 2,
+          "expect": {
+            "position": 20,
+            "repeatMode": "off",
+            "playWhenReady": true,
+            "activeTrack": "a",
+            "range": {
+              "start": 20,
+              "end": 30
+            },
+            "changes": 1
+          }
+        },
+        {
+          "action": "clear",
+          "expect": {
+            "cleared": true,
+            "changes": 2
+          }
+        },
+        {
+          "action": "seek",
+          "position": 29.5
+        },
+        {
+          "action": "advance",
+          "seconds": 1.6,
+          "expect": {
+            "activeTrack": "b",
+            "repeatMode": "off",
+            "range": null
+          }
+        }
+      ]
+    },
+    {
+      "name": "a Loop Range to the track end wins over repeat mode track",
+      "steps": [
+        {
+          "action": "queue",
+          "tracks": ["a", "b"]
+        },
+        {
+          "action": "repeat",
+          "mode": "track"
+        },
+        {
+          "action": "set",
+          "range": {
+            "start": 20,
+            "end": 30
+          }
+        },
+        {
+          "action": "seek",
+          "position": 29.5
+        },
+        {
+          "action": "play"
+        },
+        {
+          "action": "advanceToLoop",
+          "seconds": 2,
+          "expect": {
+            "position": 20,
+            "repeatMode": "track",
+            "playWhenReady": true,
+            "activeTrack": "a",
+            "range": {
+              "start": 20,
+              "end": 30
+            },
+            "changes": 1
+          }
+        },
+        {
+          "action": "clear",
+          "expect": {
+            "cleared": true,
+            "changes": 2
+          }
+        },
+        {
+          "action": "seek",
+          "position": 29.5
+        },
+        {
+          "action": "advance",
+          "seconds": 1.6,
+          "expect": {
+            "activeTrack": "a",
+            "repeatMode": "track",
+            "range": null
+          }
+        }
+      ]
+    },
+    {
+      "name": "a Loop Range to the track end wins over repeat mode queue",
+      "steps": [
+        {
+          "action": "queue",
+          "tracks": ["a", "b"]
+        },
+        {
+          "action": "repeat",
+          "mode": "queue"
+        },
+        {
+          "action": "set",
+          "range": {
+            "start": 20,
+            "end": 30
+          }
+        },
+        {
+          "action": "seek",
+          "position": 29.5
+        },
+        {
+          "action": "play"
+        },
+        {
+          "action": "advanceToLoop",
+          "seconds": 2,
+          "expect": {
+            "position": 20,
+            "repeatMode": "queue",
+            "playWhenReady": true,
+            "activeTrack": "a",
+            "range": {
+              "start": 20,
+              "end": 30
+            },
+            "changes": 1
+          }
+        },
+        {
+          "action": "clear",
+          "expect": {
+            "cleared": true,
+            "changes": 2
+          }
+        },
+        {
+          "action": "seek",
+          "position": 29.5
+        },
+        {
+          "action": "advance",
+          "seconds": 1.6,
+          "expect": {
+            "activeTrack": "b",
+            "repeatMode": "queue",
+            "range": null
+          }
+        }
+      ]
+    },
+    {
+      "name": "end-of-track sleep pauses at a Loop Range track end before queue repeat",
+      "steps": [
+        {
+          "action": "queue",
+          "tracks": ["a", "b"]
+        },
+        {
+          "action": "repeat",
+          "mode": "queue"
+        },
+        {
+          "action": "set",
+          "range": {
+            "start": 20,
+            "end": 40
+          }
+        },
+        {
+          "action": "seek",
+          "position": 29.5
+        },
+        {
+          "action": "play"
+        },
+        {
+          "action": "sleepAtTrackEnd"
+        },
+        {
+          "action": "advanceToPause",
+          "seconds": 2,
+          "expect": {
+            "position": 30,
+            "activeTrack": "a",
+            "repeatMode": "queue",
+            "playWhenReady": false,
+            "sleepTimer": null,
+            "sleepChanges": 2,
+            "range": {
+              "start": 20,
+              "end": 40
+            },
+            "changes": 1
+          }
+        }
+      ]
+    },
+    {
+      "name": "a time-based sleep timer stays armed while the Loop Range turns",
+      "steps": [
+        {
+          "action": "set",
+          "range": {
+            "start": 1,
+            "end": 2
+          }
+        },
+        {
+          "action": "seek",
+          "position": 1.5
+        },
+        {
+          "action": "play"
+        },
+        {
+          "action": "sleepAfter",
+          "seconds": 3600
+        },
+        {
+          "action": "advanceToLoop",
+          "seconds": 2,
+          "expect": {
+            "position": 1,
+            "playWhenReady": true,
+            "sleepTimer": "time",
+            "sleepChanges": 1,
+            "range": {
+              "start": 1,
+              "end": 2
+            }
+          }
+        }
+      ]
     }
   ]
 }

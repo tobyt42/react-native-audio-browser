@@ -217,8 +217,11 @@ internal constructor(
         .createMessage { _, _ ->
           // Delivery is on main: this seek stays native and does not depend on progress events.
           if (loopRange === range) {
-            exoPlayer.seekTo((range.start * 1000).toLong())
-            armLoopRange()
+            sleepTimer.onTrackEnd()
+            if (exoPlayer.playWhenReady) {
+              exoPlayer.seekTo((range.start * 1000).toLong())
+              armLoopRange()
+            }
           }
         }
         .setLooper(Looper.getMainLooper())

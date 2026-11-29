@@ -57,12 +57,16 @@ class LoopRangeCaseTest {
       player.pause()
       player.clearLoopRange()
       var changes = 0
+      var sleepChanges = 0
+      player.sleepTimer.clear()
+      player.repeatMode = RepeatMode.OFF
       player.callbacks =
         Proxy.newProxyInstance(Callbacks::class.java.classLoader, arrayOf(Callbacks::class.java)) {
           _,
           method,
           _ ->
           if (method.name == "onLoopRangeChanged") changes++
+          if (method.name == "onSleepTimerChanged") sleepChanges++
           if (method.returnType == Boolean::class.javaPrimitiveType) false else null
         } as Callbacks
       player.exoPlayer.clearMediaItems()
@@ -85,6 +89,18 @@ class LoopRangeCaseTest {
         var caughtError: Exception? = null
         try {
           when (step.getValue("action").jsonPrimitive.content) {
+            "sleepAfter" ->
+              player.sleepTimer.setAfter(step.getValue("seconds").jsonPrimitive.double)
+            "repeat" ->
+              player.repeatMode =
+                RepeatMode.valueOf(step.getValue("mode").jsonPrimitive.content.uppercase())
+            "sleepAtTrackEnd" -> player.sleepTimer.setEndOfTrack()
+            "advanceToPause" -> {
+              repeat((step.getValue("seconds").jsonPrimitive.double * 100).toInt()) {
+                if (player.playWhenReady) advance(0.01)
+              }
+              assertFalse(name + ": playback must pause", player.playWhenReady)
+            }
             "queue" -> {
               player.setQueue(
                 step
@@ -180,6 +196,15 @@ class LoopRangeCaseTest {
         if (step["expect"]?.jsonObject?.containsKey("error") != true) assertNull(name, caughtError)
         step["expect"]?.jsonObject?.forEach { (key, value) ->
           when (key) {
+            "repeatMode" ->
+              assertEquals(name, value.jsonPrimitive.content, player.repeatMode.name.lowercase())
+            "playWhenReady" -> assertEquals(name, value.jsonPrimitive.boolean, player.playWhenReady)
+            "sleepChanges" -> assertEquals(name, value.jsonPrimitive.int, sleepChanges)
+            "sleepTimer" ->
+              if (value is JsonNull) assertTrue(name, player.sleepTimer.get().isFirst)
+              else if (value.jsonPrimitive.content == "time")
+                assertTrue(name, player.sleepTimer.get().isSecond)
+              else assertTrue(name, player.sleepTimer.get().isThird)
             "activeTrack" ->
               assertEquals(
                 name,

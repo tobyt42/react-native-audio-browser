@@ -1094,6 +1094,14 @@ export class NativeAudioBrowser
     return wasRunning
   }
 
+  protected onLoopRangeEnd(): void {
+    if (this.sleepTimer.sleepWhenPlayedToEnd) {
+      this.sleepTimer.clear()
+      this.pause()
+      this.onSleepTimerChanged(null)
+    }
+  }
+
   /**
    * Override to check for sleep timer when track ends
    */
