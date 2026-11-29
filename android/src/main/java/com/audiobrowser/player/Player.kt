@@ -1000,12 +1000,7 @@ internal constructor(
   fun replaceTrack(index: Int, track: Track) {
     validateIndex(index)
     val isCurrent = index == currentIndex
-    if (isCurrent) {
-      val previous = currentTrack
-      if (previous?.id != track.id || previous?.src != track.src || previous?.path != track.path)
-        clearLoopRange()
-      nowPlaying.forgetPublished()
-    }
+    if (isCurrent) nowPlaying.forgetPublished()
     sessionPlayer.replaceMediaItem(index, TrackFactory.toMedia3(track))
     if (isCurrent) nowPlaying.render()
   }

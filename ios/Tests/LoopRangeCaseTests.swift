@@ -156,7 +156,7 @@ struct LoopRangeCaseTests {
           case .previous: player.previous()
           case .skip: try player.skipTo(#require(step.index))
           case .loadTrack: try player.load(track(#require(step.trackId)))
-          case .endTrack: engine.emit(.playedToEnd)
+          case .endTrack: engine.emitPlayedToEnd()
           case .restore:
             let current = try #require(player.currentTrack)
             player.restore(PersistedPlaybackState(
@@ -199,7 +199,7 @@ struct LoopRangeCaseTests {
               {
                 remaining -= engine.duration - engine.currentTime
                 engine.currentTime = engine.duration
-                engine.emit(.playedToEnd)
+                engine.emitPlayedToEnd()
                 if engine.currentTime < engine.duration { looped = true }
                 if step.action == .advanceToLoop, looped { break }
                 if engine.currentTime >= engine.duration { remaining = 0 }
@@ -264,6 +264,79 @@ struct LoopRangeCaseTests {
     #expect(player.loopRange == nil)
   }
 
+  @Test(arguments: [false, true])
+  func lateTrackEndAfterLoopBoundaryDoesNotAdvanceQueue(asynchronousSeek: Bool) throws {
+    let engine = MockPlayerEngine()
+    let player = makePlayer(engine: engine)
+    try player.setQueue([
+      Track(id: "a", src: "https://example.com/a.mp3"),
+      Track(id: "b", src: "https://example.com/b.mp3"),
+    ], playWhenReady: true)
+    engine.duration = 30
+    engine.emit(.itemPrepared(likelyToKeepUp: true))
+    try player.setLoopRange(LoopRange(start: 20, end: 40))
+    engine.seekResult = asynchronousSeek ? nil : true
+    engine.onSeek = { [weak engine] in
+      if !asynchronousSeek { engine?.currentTime = $0 }
+    }
+    engine.currentTime = 30
+
+    engine.reachPlaybackBoundary()
+    engine.emitPlayedToEnd(at: 30)
+
+    #expect(player.currentTrack?.id == "a")
+    #expect(engine.seekCalls == [20])
+    #expect(player.playWhenReady)
+    #expect(player.loopRange?.start == 20)
+    if asynchronousSeek {
+      engine.currentTime = 20
+      engine.completeOldestSeek(true)
+      engine.emitPlayedToEnd(at: 30)
+      #expect(player.currentTrack?.id == "a")
+      #expect(engine.seekCalls == [20])
+    }
+  }
+
+  @Test(arguments: [0.0, 30.0])
+  func actualTrackEndStillLoopsWithUnknownOrOverestimatedDuration(duration: Double) throws {
+    let engine = MockPlayerEngine()
+    engine.onSeek = { [weak engine] in engine?.currentTime = $0 }
+    let player = makePlayer(engine: engine)
+    try player.setQueue([Track(id: "a", src: "https://example.com/a.mp3")], playWhenReady: true)
+    engine.duration = duration
+    engine.emit(.itemPrepared(likelyToKeepUp: true))
+    try player.setLoopRange(LoopRange(start: 20, end: 40))
+    engine.currentTime = 25
+    engine.isPlaying = false
+    let playbackStarts = engine.startPlaybackCallCount
+
+    engine.emitPlayedToEnd()
+
+    #expect(engine.seekCalls == [20])
+    #expect(engine.currentTime == 20)
+    #expect(player.playWhenReady)
+    #expect(engine.startPlaybackCallCount == playbackStarts + 1)
+    #expect(player.loopRange?.end == 40)
+  }
+
+  @Test func seekingExactlyToTrackEndDoesNotLoopFromTheEndNotification() throws {
+    let engine = MockPlayerEngine()
+    engine.onSeek = { [weak engine] in engine?.currentTime = $0 }
+    let player = makePlayer(engine: engine)
+    try player.setQueue([Track(id: "a", src: "https://example.com/a.mp3")], playWhenReady: true)
+    engine.duration = 30
+    engine.emit(.itemPrepared(likelyToKeepUp: true))
+    try player.setLoopRange(LoopRange(start: 20, end: 40))
+
+    player.seek(to: 30)
+    engine.emitPlayedToEnd()
+
+    #expect(engine.seekCalls == [30])
+    #expect(engine.currentTime == 30)
+    #expect(player.loopRange?.start == 20)
+    #expect(player.loopRange?.end == 40)
+  }
+
   @Test func endOfTrackSleepWinsWhenItemEndArrivesBeforeBoundary() throws {
     let engine = MockPlayerEngine()
     engine.onSeek = { [weak engine] in engine?.currentTime = $0 }
@@ -275,12 +348,59 @@ struct LoopRangeCaseTests {
     player.sleepTimerManager.setToEndOfTrack()
     engine.currentTime = 30
 
-    engine.emit(.playedToEnd)
+    engine.emitPlayedToEnd()
 
     #expect(!player.playWhenReady)
     #expect(engine.currentTime == 30)
     #expect(player.sleepTimerManager.get() == nil)
     #expect(player.loopRange?.start == 20)
+  }
+
+  @Test func durationChangesCannotOverrideAnInFlightUserSeek() throws {
+    let engine = MockPlayerEngine()
+    let player = makePlayer(engine: engine)
+    try player.setQueue([Track(id: "a", src: "https://example.com/a.mp3")], playWhenReady: true)
+    engine.duration = 30
+    engine.emit(.itemPrepared(likelyToKeepUp: true))
+    engine.currentTime = 1.5
+    try player.setLoopRange(LoopRange(start: 1, end: 2))
+    engine.seekResult = nil
+
+    player.seek(to: 3)
+    engine.emit(.durationChanged)
+    engine.currentTime = 2
+    engine.reachPlaybackBoundary()
+
+    #expect(engine.seekCalls == [3])
+    #expect(player.loopRange?.start == 1)
+    engine.currentTime = 3
+    engine.completeOldestSeek(true)
+    engine.reachPlaybackBoundary()
+    #expect(engine.seekCalls == [3])
+  }
+
+  @Test func lateTrackEndAfterBoundarySleepDoesNotAdvanceQueue() throws {
+    let engine = MockPlayerEngine()
+    let player = makePlayer(engine: engine)
+    try player.setQueue([
+      Track(id: "a", src: "https://example.com/a.mp3"),
+      Track(id: "b", src: "https://example.com/b.mp3"),
+    ], playWhenReady: true)
+    engine.duration = 30
+    engine.emit(.itemPrepared(likelyToKeepUp: true))
+    player.repeatMode = .queue
+    try player.setLoopRange(LoopRange(start: 20, end: 40))
+    player.sleepTimerManager.setToEndOfTrack()
+    engine.currentTime = 30
+
+    engine.reachPlaybackBoundary()
+    engine.emitPlayedToEnd(at: 30)
+
+    #expect(!player.playWhenReady)
+    #expect(player.currentTrack?.id == "a")
+    #expect(player.loopRange?.start == 20)
+    #expect(engine.currentTime == 30)
+    #expect(player.sleepTimerManager.get() == nil)
   }
 
   @Test func seekingOutsideIgnoresOldBoundaryWhileTheSeekIsInFlight() throws {

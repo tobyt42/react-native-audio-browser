@@ -386,7 +386,7 @@ struct PlayerSeekingTests {
 
   @Test func aSkipAfterTheLiveItemsEndJoinsItsReconnect() async throws {
     let (player, engine, _) = try makePlaying(live: true)
-    engine.emit(.playedToEnd)
+    engine.emitPlayedToEnd()
     await player.retry.pendingTask?.value
     #expect(player.state == .loading)
 
@@ -482,11 +482,11 @@ struct PlayerEngineEventTests {
     let (player, engine, _) = try makePlaying()
     engine.currentTime = 300
     engine.duration = 300
-    engine.emit(.playedToEnd)
+    engine.emitPlayedToEnd()
     #expect(player.state == .ended)
 
     let (live, liveEngine, _) = try makePlaying(live: true)
-    liveEngine.emit(.playedToEnd)
+    liveEngine.emitPlayedToEnd()
     await live.retry.pendingTask?.value
     #expect(live.state == .loading)
     #expect(liveEngine.resolveAndLoadCalls.count == 2)
@@ -495,7 +495,7 @@ struct PlayerEngineEventTests {
   /// docs/adr/0014: a stream that keeps closing keeps playing, with a short gap at each close.
   @Test func aLiveEndsReconnectStartsOnAShortBuffer_theListenersConnectsDoNot() async throws {
     let (player, engine, _) = try makePlaying(live: true)
-    engine.emit(.playedToEnd)
+    engine.emitPlayedToEnd()
     await player.retry.pendingTask?.value
     engine.emit(.itemPrepared(likelyToKeepUp: true))
     player.retryNow()
@@ -506,7 +506,7 @@ struct PlayerEngineEventTests {
   /// new connection over two GETs at once. The carrier keeps the now-playing surface meanwhile.
   @Test func aLiveEndsReconnectLoadsWithTheCarrierInTheEndedItemsPlace() async throws {
     let (player, engine, _) = try makePlaying(live: true)
-    engine.emit(.playedToEnd)
+    engine.emitPlayedToEnd()
     await player.retry.pendingTask?.value
     #expect(engine.resolveAndLoadCalls.count == 2)
     #expect(engine.carrierAtLoad.last == true)
@@ -525,7 +525,7 @@ struct PlayerEngineEventTests {
   @Test func aLiveEndReconnectsEvenWithASeekableWindow() async throws {
     let (player, engine, _) = try makePlaying(live: true)
     engine.liveEdge = 120
-    engine.emit(.playedToEnd)
+    engine.emitPlayedToEnd()
     await player.retry.pendingTask?.value
     #expect(engine.seekCalls.isEmpty)
     #expect(engine.resolveAndLoadCalls.count == 2)
@@ -537,7 +537,7 @@ struct PlayerEngineEventTests {
       maxRetries: 3, maxRetryDurationMs: nil, firstConnectMaxRetryDurationMs: nil,
     )))
     for _ in 0 ..< 20 where player.state != .error {
-      engine.emit(.playedToEnd)
+      engine.emitPlayedToEnd()
       await player.retry.pendingTask?.value
       engine.emit(.itemPrepared(likelyToKeepUp: true))
     }
@@ -555,7 +555,7 @@ struct PlayerEngineEventTests {
       maxRetries: 1, maxRetryDurationMs: nil, firstConnectMaxRetryDurationMs: nil,
     )))
     for _ in 0 ..< 5 {
-      engine.emit(.playedToEnd)
+      engine.emitPlayedToEnd()
       await player.retry.pendingTask?.value
       engine.emit(.itemPrepared(likelyToKeepUp: true))
       player.transition(.avPlayerPlaying)
@@ -569,7 +569,7 @@ struct PlayerEngineEventTests {
     let (player, engine, callbacks) = try makePlaying(live: true)
     player.retry.updatePolicy(from: nil)
     let changesBefore = callbacks.playbackChanges.count
-    engine.emit(.playedToEnd)
+    engine.emitPlayedToEnd()
     #expect(player.state == .error)
     #expect(engine.resolveAndLoadCalls.count == 1)
     #expect(callbacks.playbackChanges.dropFirst(changesBefore).map(\.state) == [.error])
@@ -580,7 +580,7 @@ struct PlayerEngineEventTests {
     let (player, engine, _) = try makePlaying(live: true)
     player.reloadResolving(startFromCurrentTime: false)
     #expect(player.state == .loading)
-    engine.emit(.playedToEnd)
+    engine.emitPlayedToEnd()
     #expect(player.state == .loading)
     #expect(player.retry.pendingTask == nil)
   }
@@ -593,7 +593,7 @@ struct PlayerEngineEventTests {
     engine.currentTime = 120
     engine.duration = 300
 
-    engine.emit(.playedToEnd)
+    engine.emitPlayedToEnd()
 
     #expect(player.queue.currentIndex == 1)
     #expect(player.retry.pendingTask == nil)
@@ -1328,7 +1328,7 @@ struct PlayerRecoveringTests {
     engine.currentTime = 300
     engine.duration = 300
     engine.resumePosition = 300
-    engine.emit(.playedToEnd)
+    engine.emitPlayedToEnd()
     #expect(player.state == .ended)
 
     player.reloadResolving(startFromCurrentTime: true)
@@ -2146,7 +2146,7 @@ struct LateEngineEventTests {
     let (player, engine, _) = try makePlaying()
     engine.currentTime = 300
     engine.duration = 300
-    engine.emit(.playedToEnd)
+    engine.emitPlayedToEnd()
     engine.emit(.timeControlStatus(.waitingToPlayAtSpecifiedRate, waitingForNoItem: false))
     #expect(player.state == .ended)
     engine.resolveAndLoadCalls.removeAll()
@@ -2176,7 +2176,7 @@ struct LateEngineEventTests {
     let playbackChanges = callbacks.playbackChanges.count
     let activeTrackChanges = callbacks.activeTrackChanges.count
 
-    engine.emit(.playedToEnd)
+    engine.emitPlayedToEnd()
 
     #expect(player.queue.currentIndex == 0)
     #expect(player.state == .stopped)

@@ -76,6 +76,32 @@ class TestPlayer extends NativeAudioBrowser {
     this.requireElement().dispatchEvent(new Event('ended'))
   }
 
+  finishElementTrack(): HTMLAudioElement {
+    const element = this.requireElement()
+    let position = element.duration
+    let ended = true
+    let paused = true
+    Object.defineProperties(element, {
+      currentTime: {
+        configurable: true,
+        get: () => position,
+        set: (value: number) => {
+          position = value
+          ended = false
+        }
+      },
+      ended: { configurable: true, get: () => ended },
+      paused: { configurable: true, get: () => paused }
+    })
+    element.play = () => {
+      paused = false
+      element.dispatchEvent(new Event('playing'))
+      return Promise.resolve()
+    }
+    element.dispatchEvent(new Event('ended'))
+    return element
+  }
+
   advanceWithoutEvents(seconds: number): void {
     this.advance(seconds, 'unobserved')
   }
@@ -124,6 +150,18 @@ describe('Loop Range shared conformance', () => {
     player.advanceWithoutEvents(0.1)
 
     expect(player.getProgress().position).toBeLessThan(1.1)
+  })
+
+  it('resumes actual element playback after looping from the track end', () => {
+    player.setLoopRange({ start: 20, end: 40 })
+    player.play()
+
+    const element = player.finishElementTrack()
+
+    expect(player.getProgress().position).toBe(20)
+    expect(element.paused).toBe(false)
+    expect(player.playWhenReady).toBe(true)
+    expect(player.getLoopRange()).toEqual({ start: 20, end: 40 })
   })
 
   for (const scenario of cases.cases) {

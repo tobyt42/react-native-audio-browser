@@ -23,7 +23,8 @@ enum EngineEvent {
   case timeControlStatus(PlayerTimeControlStatus, waitingForNoItem: Bool)
   /// Playback crossed its first millisecond.
   case audioDidStart
-  case playedToEnd
+  /// Position captured when the end notification was observed, before actor delivery.
+  case playedToEnd(Double)
   /// Playback crossed an armed position; the identifier belongs to the Player.
   case playbackBoundaryReached(Int)
   /// The buffer emptied mid-playback.

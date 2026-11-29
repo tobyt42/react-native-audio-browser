@@ -332,7 +332,7 @@ final class AVPlayerEngine: PlayerEngine {
     case .durationChanged: onEvent?(.durationChanged)
     case let .likelyToKeepUp(isLikely): onEvent?(.likelyToKeepUp(isLikely))
     case let .failed(error), let .failedToPlayToEnd(error): reportFailure(error)
-    case .playedToEnd: onEvent?(.playedToEnd)
+    case let .playedToEnd(position): onEvent?(.playedToEnd(position))
     case .stalled: onEvent?(.stalled)
     case let .timedMetadata(groups): reportTimedMetadata(groups)
     }
