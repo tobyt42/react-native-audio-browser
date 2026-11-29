@@ -76,6 +76,7 @@ final class Player {
     load = Load(id: loadCount)
     retry.loadStarted()
     deferredSeek.reset()
+    seekInFlight = nil
   }
 
   /// The play intent captured when the current interruption began; its end resumes only then.
@@ -203,6 +204,10 @@ final class Player {
   func setPlayWhenReady(_ newValue: Bool) {
     let changed = newValue != playWhenReady
     playWhenReady = newValue
+    if newValue, loopRangePausedAtEnd {
+      loopRangePausedAtEnd = false
+      armLoopBoundary()
+    }
     retry.playIntentChanged(newValue)
     // A play during an interruption owns the intent: a later pause must not be auto-resumed.
     if newValue { shouldResumeAfterInterruption = false }
@@ -733,13 +738,13 @@ final class Player {
   // MARK: - Track Loading
 
   private func trackDidPlayToEnd() {
-    if let range = loopRange, playWhenReady,
+    guard !loopRangePausedAtEnd else { return }
+    if loopBoundaryArmed, let range = loopRange, playWhenReady,
        range.start < currentTime,
        range.end >= currentTime,
        duration <= 0 || range.end >= duration
     {
-      sleepTimerManager.onTrackPlayedToEnd()
-      if playWhenReady { seek(to: range.start) }
+      loopRangeReachedEnd(range)
       return
     }
     sleepTimerManager.onTrackPlayedToEnd()
@@ -822,6 +827,9 @@ final class Player {
 
   private(set) var loopRange: LoopRange?
   private var loopBoundaryIdentifier = 0
+  private var loopBoundaryArmed = false
+  private var seekInFlight: (id: Int, restartingLoop: Bool)?
+  private var loopRangePausedAtEnd = false
 
   func setLoopRange(_ range: LoopRange) throws {
     let message: String? = if range.start < 0 || range.end < 0 {
@@ -847,6 +855,7 @@ final class Player {
   func clearLoopRange() -> Bool {
     guard loopRange != nil else { return false }
     loopRange = nil
+    loopRangePausedAtEnd = false
     armLoopBoundary()
     callbacks?.playerDidChangeLoopRange(LoopRangeChangedEvent(range: nil))
     return true
@@ -855,16 +864,31 @@ final class Player {
   private func armLoopBoundary() {
     loopBoundaryIdentifier += 1
     let end = loopRange.flatMap { range -> Double? in
+      guard seekInFlight == nil, !loopRangePausedAtEnd else { return nil }
       let end = duration.isFinite && duration > 0 ? min(range.end, duration) : range.end
       return range.start < end && currentTime < end ? end : nil
     }
+    loopBoundaryArmed = end != nil
     engine.setPlaybackBoundary(at: end, identifier: loopBoundaryIdentifier)
   }
 
   private func loopBoundaryReached(_ identifier: Int) {
     guard identifier == loopBoundaryIdentifier, let range = loopRange, playWhenReady else { return }
+    loopRangeReachedEnd(range)
+  }
+
+  private func loopRangeReachedEnd(_ range: LoopRange) {
     sleepTimerManager.onTrackPlayedToEnd()
-    if playWhenReady { seek(to: range.start) }
+    if playWhenReady {
+      restartLoopRange(at: range.start)
+    } else {
+      loopRangePausedAtEnd = true
+      armLoopBoundary()
+    }
+  }
+
+  private func restartLoopRange(at start: TimeInterval) {
+    seekItem(to: start, restartingLoop: true) { _ in }
   }
 
   // MARK: - Seeking
@@ -956,25 +980,36 @@ final class Player {
 
   /// A completion arriving after a track change belongs to the old item, and reports false
   /// without touching the new one's deferred seek.
-  private func seekItem(to seconds: TimeInterval, completion: @escaping @MainActor (Bool) -> Void) {
+  private func seekItem(
+    to seconds: TimeInterval,
+    restartingLoop: Bool = false,
+    completion: @escaping @MainActor (Bool) -> Void,
+  ) {
     loopBoundaryIdentifier += 1
+    loopBoundaryArmed = false
+    loopRangePausedAtEnd = false
     engine.setPlaybackBoundary(at: nil, identifier: loopBoundaryIdentifier)
     let generation = deferredSeek.generation
     resetPlayedSinceConnect()
     seekCount += 1
     let seek = seekCount
+    seekInFlight = (seek, restartingLoop)
     retry.seekStarted()
     engine.seek(to: seconds) { [weak self] finished in
       guard let self, deferredSeek.generation == generation else {
         completion(false)
         return
       }
+      if seekInFlight?.id == seek { seekInFlight = nil }
       // A seek into the buffer may play on with no transition to .playing.
       if finished, seek == seekCount { markPlayedIfPlayingThrough() }
       seekDidLand(finished: finished)
       if finished {
         saveSnapshotWhileNothingPlays()
-        if seek == seekCount { armLoopBoundary() }
+        if seek == seekCount {
+          armLoopBoundary()
+          if restartingLoop, playWhenReady, !engine.isPlaying { engine.play() }
+        }
       }
       completion(finished)
     }
@@ -1186,7 +1221,9 @@ final class Player {
       timeControlStatusDidChange(status)
     case .audioDidStart:
       if !awaitingItem, playWhenReady { transition(.audioFrameDecoded) }
-    case .playedToEnd:
+    case let .playedToEnd(position):
+      // A boundary can seek back before the same pass's end notification reaches this actor.
+      guard seekInFlight?.restartingLoop != true, !(position > engine.currentTime) else { return }
       itemDidPlayToEnd()
     case let .playbackBoundaryReached(identifier):
       loopBoundaryReached(identifier)

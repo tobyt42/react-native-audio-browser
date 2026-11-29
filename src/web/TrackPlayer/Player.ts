@@ -710,8 +710,9 @@ export class Player {
       this.onLoopRangeEnd()
       this.loopRangePausedAtEnd = !this.playWhenReady
       if (this.playWhenReady) {
+        const ended = element.ended
         this.seekTo(range.start)
-        if (element.ended) this.play()
+        if (ended) this.play()
       }
       return true
     } else {

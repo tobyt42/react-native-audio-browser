@@ -15,7 +15,7 @@ final class ItemObserver: NSObject {
     case readyToPlay
     case durationChanged
     case failed(Error?)
-    case playedToEnd
+    case playedToEnd(Double)
     case failedToPlayToEnd(Error?)
     /// The buffer emptied mid-playback.
     case stalled
@@ -54,7 +54,9 @@ final class ItemObserver: NSObject {
       },
     ]
     notificationTokens = [
-      observe(.AVPlayerItemDidPlayToEndTime) { _ in .playedToEnd },
+      observe(.AVPlayerItemDidPlayToEndTime) { notification in
+        .playedToEnd((notification.object as? AVPlayerItem)?.currentTime().seconds ?? .nan)
+      },
       observe(.AVPlayerItemFailedToPlayToEndTime) {
         .failedToPlayToEnd($0.userInfo?[AVPlayerItemFailedToPlayToEndTimeErrorKey] as? Error)
       },

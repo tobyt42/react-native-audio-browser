@@ -41,6 +41,10 @@ final class MockPlayerEngine: PlayerEngine {
     onEvent?(event)
   }
 
+  func emitPlayedToEnd(at position: Double? = nil) {
+    emit(.playedToEnd(position ?? currentTime))
+  }
+
   var hasItem = false
   var hasLoadedAsset = false
   var currentTime: Double = 0
