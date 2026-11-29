@@ -76,6 +76,7 @@ export function FullScreenPlayer({ visible, onClose }: Props) {
   const sleepTimerActive = useSleepTimerActive()
   const equalizerSettings = useEqualizerSettings()
   const output = useOutput()
+  const showInactiveLoopRange = !loopRange && track != null && !track.live
   const { width: screenWidth } = useWindowDimensions()
   const [rateState, setRateState] = useState(() => getRate())
 
@@ -152,10 +153,29 @@ export function FullScreenPlayer({ visible, onClose }: Props) {
               duration={progress.duration}
               onSeek={seekTo}
             />
-            <View style={styles.progressTimes}>
+            <View
+              style={[
+                styles.progressTimes,
+                showInactiveLoopRange && styles.progressTimesWithLoopControl
+              ]}
+            >
               <Text style={styles.progressTimeText}>
                 {formatTime(progress.position)}
               </Text>
+              {showInactiveLoopRange && (
+                <Pressable
+                  accessibilityRole="button"
+                  accessibilityLabel="Edit Loop Range"
+                  accessibilityHint="Choose a passage to repeat"
+                  onPress={() => setShowLoopRange(true)}
+                  style={({ pressed }) => [
+                    styles.inactiveLoopRangeButton,
+                    { opacity: pressed ? 0.5 : 1 }
+                  ]}
+                >
+                  <Text style={styles.inactiveLoopRangeText}>Loop Range</Text>
+                </Pressable>
+              )}
               <Text style={styles.progressTimeText}>
                 {progress.duration > 0
                   ? `-${formatTime(progress.duration - progress.position)}`
@@ -215,33 +235,29 @@ export function FullScreenPlayer({ visible, onClose }: Props) {
           </View>
 
           {/* Secondary Controls */}
-          <Pressable
-            accessibilityRole="button"
-            accessibilityLabel="Edit Loop Range"
-            onPress={() => setShowLoopRange(true)}
-            style={styles.loopRangeButton}
-          >
-            <Icon
-              name="repeat"
-              iconStyle="solid"
-              size={20}
-              color={loopRange ? '#007AFF' : '#ffffff'}
-            />
-            <View style={{ flex: 1 }}>
-              <Text style={styles.loopRangeTitle}>Loop Range</Text>
-              <Text style={styles.loopRangeSubtitle}>
-                {loopRange
-                  ? `${formatLoopTime(loopRange.start)} to ${formatLoopTime(loopRange.end)}`
-                  : 'Repeat a passage'}
-              </Text>
-            </View>
-            <Icon
-              name="chevron-right"
-              iconStyle="solid"
-              size={14}
-              color="#888888"
-            />
-          </Pressable>
+          {loopRange && (
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel="Edit Loop Range"
+              onPress={() => setShowLoopRange(true)}
+              style={styles.loopRangeButton}
+            >
+              <Icon name="repeat" iconStyle="solid" size={20} color="#007AFF" />
+              <View style={{ flex: 1 }}>
+                <Text style={styles.loopRangeTitle}>Loop Range</Text>
+                <Text style={styles.loopRangeSubtitle}>
+                  {formatLoopTime(loopRange.start)} to{' '}
+                  {formatLoopTime(loopRange.end)}
+                </Text>
+              </View>
+              <Icon
+                name="chevron-right"
+                iconStyle="solid"
+                size={14}
+                color="#888888"
+              />
+            </Pressable>
+          )}
           <View style={styles.secondaryControls}>
             {track && (
               <Pressable
@@ -542,8 +558,16 @@ const styles = StyleSheet.create({
   progressTimes: {
     flexDirection: 'row',
     justifyContent: 'space-between',
+    alignItems: 'center',
     marginTop: 4
   },
+  progressTimesWithLoopControl: { minHeight: 44 },
+  inactiveLoopRangeButton: {
+    minHeight: 44,
+    paddingHorizontal: 12,
+    justifyContent: 'center'
+  },
+  inactiveLoopRangeText: { color: '#888888', fontSize: 12, fontWeight: '500' },
   progressTimeText: {
     fontSize: 12,
     color: '#888888'
