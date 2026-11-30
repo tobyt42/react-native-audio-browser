@@ -17,5 +17,6 @@
   func playerDidChangeChannelMode(_ event: ChannelModeChangedEvent)
   func playerDidError(_ event: PlaybackErrorEvent)
   func playerDidReceiveTimedMetadata(_ metadata: TimedMetadata)
+  func playerDidChangeLoopRange(_ event: LoopRangeChangedEvent)
   func playerDidChangeSleepTimer(_ state: SleepTimerState?)
 }

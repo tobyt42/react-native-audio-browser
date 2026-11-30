@@ -34,10 +34,15 @@ final class MockPlayerEngine: PlayerEngine {
     onEvent?(event)
   }
 
+  func emitPlayedToEnd(at position: Double? = nil) {
+    emit(.playedToEnd(position ?? currentTime))
+  }
+
   var hasItem = false
   var hasLoadedAsset = false
   var currentTime: Double = 0
   var duration: Double = 0
+  var isPlaying = false
   var bufferedPosition: Double = 0
   var resumePosition: Double?
   var liveEdge: Double?
@@ -97,13 +102,33 @@ final class MockPlayerEngine: PlayerEngine {
   var setTimePitchCallCount = 0
   var rates: [(rate: Float, playing: Bool)] = []
   var seekCalls: [Double] = []
+  var onSeek: ((Double) -> Void)?
+  var playbackBoundary: (seconds: Double, identifier: Int)?
+
+  func setPlaybackBoundary(at seconds: Double?, identifier: Int) {
+    playbackBoundary = seconds.map { ($0, identifier) }
+  }
+
+  func reachPlaybackBoundary() {
+    guard let boundary = playbackBoundary else { return }
+    emit(.playbackBoundaryReached(boundary.identifier))
+  }
+
   /// What a seek completes with; nil leaves it in flight until `completeSeeks`.
   var seekResult: Bool? = true
 
-  func play() { startPlaybackCallCount += 1 }
+  func play() {
+    startPlaybackCallCount += 1
+    isPlaying = true
+  }
+
   var forwardBufferCaps: [Double?] = []
   func capForwardBuffer(_ seconds: Double?) { forwardBufferCaps.append(seconds) }
-  func pause() { pausePlaybackCallCount += 1 }
+  func pause() {
+    pausePlaybackCallCount += 1
+    isPlaying = false
+  }
+
   func setRate(_ rate: Float, playing: Bool) { rates.append((rate, playing)) }
   /// The mode the engine plays: what the last `setChannelMode` gave it.
   private(set) var channelMode: ChannelMode = .stereo
@@ -117,7 +142,13 @@ final class MockPlayerEngine: PlayerEngine {
 
   func seek(to seconds: Double, completion: @escaping @MainActor (Bool) -> Void) {
     seekCalls.append(seconds)
+    onSeek?(seconds)
     if let seekResult { completion(seekResult) } else { seeksInFlight.append(completion) }
+  }
+
+  func completeOldestSeek(_ finished: Bool) {
+    guard !seeksInFlight.isEmpty else { return }
+    seeksInFlight.removeFirst()(finished)
   }
 
   func completeSeeks(_ finished: Bool) {
@@ -288,6 +319,11 @@ final class MockPlayerCallbacks: PlayerCallbacks {
   func playerDidReceiveTimedMetadata(_ metadata: TimedMetadata) {
     publishOrder.append("timedMetadata")
     timedMetadata.append(metadata)
+  }
+
+  var loopRangeChanges: [LoopRangeChangedEvent] = []
+  func playerDidChangeLoopRange(_ event: LoopRangeChangedEvent) {
+    loopRangeChanges.append(event)
   }
 
   var sleepTimerChanges: [SleepTimerState?] = []

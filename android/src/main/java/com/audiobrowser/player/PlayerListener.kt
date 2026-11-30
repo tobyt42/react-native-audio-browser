@@ -76,6 +76,7 @@ class PlayerListener(private val player: Player) : MediaPlayer.Listener {
     newPosition: MediaPlayer.PositionInfo,
     reason: Int,
   ) {
+    if (reason == MediaPlayer.DISCONTINUITY_REASON_SEEK) player.armLoopRange()
     player.oldPosition = oldPosition.positionMs
     // A seek opens a new connection without passing through idle, clearing a failed one's error.
     val loop = player.retryLoop
@@ -90,6 +91,7 @@ class PlayerListener(private val player: Player) : MediaPlayer.Listener {
   }
 
   override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
+    if (reason != MediaPlayer.MEDIA_ITEM_TRANSITION_REASON_REPEAT) player.clearLoopRange()
     val lastPosition = player.oldPosition.toSeconds()
     val event =
       PlaybackActiveTrackChangedEvent(
@@ -140,6 +142,11 @@ class PlayerListener(private val player: Player) : MediaPlayer.Listener {
   }
 
   override fun onPlayWhenReadyChanged(playWhenReady: Boolean, reason: Int) {
+    if (
+      reason == MediaPlayer.PLAY_WHEN_READY_CHANGE_REASON_END_OF_MEDIA_ITEM &&
+        player.isLoopRangeHoldingTrackEnd
+    )
+      return
     // A pause during the sleep fade ends the timer early; clearing it restores the pre-fade volume.
     // The timer's own completion stops the fader before pausing, so it never lands here.
     if (!playWhenReady && player.volumeFader.isActive) {
@@ -332,6 +339,7 @@ class PlayerListener(private val player: Player) : MediaPlayer.Listener {
   }
 
   override fun onTimelineChanged(timeline: Timeline, reason: Int) {
+    player.armLoopRange()
     if (reason == MediaPlayer.TIMELINE_CHANGE_REASON_PLAYLIST_CHANGED) {
       player.onPlaylistChanged()
       player.callbacks?.onPlaybackQueueChanged(player.tracks)

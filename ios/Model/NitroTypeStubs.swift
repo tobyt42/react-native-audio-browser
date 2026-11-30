@@ -526,6 +526,15 @@
     var repeatMode: RepeatMode
   }
 
+  struct LoopRange: Equatable {
+    var start: Double
+    var end: Double
+  }
+
+  struct LoopRangeChangedEvent {
+    var range: LoopRange?
+  }
+
   // MARK: - Sleep Timer Variant Stubs
 
   enum NullType: Equatable {
