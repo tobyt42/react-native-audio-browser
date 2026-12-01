@@ -105,6 +105,13 @@ jobs:
       - name: Install npm dependencies
         run: yarn install --immutable
 
+      # Build lib/ while the package still has upstream's name. Once the
+      # identity renames it, Yarn cannot find it to run a script, so the pack
+      # and the publish run no lifecycle scripts and prepack's build would not
+      # happen.
+      - name: Build the library
+        run: yarn build:lib
+
       # package.json on main keeps upstream's name and links. The published
       # manifest needs the fork's: the name is the package, and provenance
       # checks repository.url against this repository.
@@ -118,4 +125,7 @@ jobs:
         env:
           GITHUB_TOKEN: ${{ github.token }}
           NPM_CONFIG_PROVENANCE: true
+          # npm publish would run prepack, which runs Yarn on the renamed
+          # package and fails. lib/ is already built above.
+          npm_config_ignore_scripts: true
         run: node scripts/fork-release/release.ts

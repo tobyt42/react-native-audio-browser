@@ -47,6 +47,12 @@ jobs:
       - name: Dry run
         run: node scripts/fork-release/release.ts --dry-run
 
+      # Build lib/ while the package still has upstream's name. Once the
+      # identity renames it, Yarn cannot find it to run a script, so the pack
+      # runs no lifecycle scripts and prepack's build would not happen.
+      - name: Build the library
+        run: yarn build:lib
+
       - name: Apply the fork identity
         run: node scripts/fork-release/apply-identity.ts
 
