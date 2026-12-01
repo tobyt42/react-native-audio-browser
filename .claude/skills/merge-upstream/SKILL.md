@@ -31,8 +31,8 @@ git fetch origin --tags && git fetch upstream --tags
 
    | Ledger status | Rule |
    | --- | --- |
-   | _open_, and the tag contains the upstream PR's change | Take upstream's side. Mark the patch _landed in `TAG`_. |
-   | _open_, not in the tag | Keep ours, adapted to the new base. |
+   | _open_ or _merged to next_, and the tag contains the upstream PR's change | Take upstream's side. Mark the patch _landed in `TAG`_. |
+   | _open_ or _merged to next_, not in the tag | Keep ours, adapted to the new base. |
    | _rejected_ or _not offered_ | Keep ours, adapted to the new base. Upstream's surrounding changes still come in. |
    | _not offered_, and upstream shipped its own version of the same feature | Take upstream's side. Mark the patch _landed in `TAG`_ and note in its entry that upstream's shape differs. |
    | no Fork Patch owns the hunk | Take upstream's side. |
