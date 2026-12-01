@@ -85,6 +85,10 @@ The Patch Ledger decides each conflict:
 
 The merge PR runs the full local suite, sets the Upstream Base above, and removes landed patches from the README's "How this fork differs". A fix that upstream has only on `next` comes in by cherry-pick instead, as a new Fork Patch with its own Ledger entry; the same skill covers that.
 
+## Upstream check
+
+The [Upstream check workflow](.github/workflows/fork-upstream-check.yml) runs every Monday and on manual dispatch. It compares upstream's tags with the `v*` tags `main` has merged, using [`scripts/upstream-check.ts`](scripts/upstream-check.ts), which ignores pre-release tags and the fork's own `tobyt-v*` tags. When upstream's newest stable tag is not merged, it opens an issue "Merge upstream vX.Y.Z", labelled `ready-for-agent`, that points to the merge-upstream skill. It opens one issue per tag: if an issue with that exact title exists, open or closed, it opens none.
+
 ## Offering a patch upstream
 
 A Fork Patch is offered upstream case by case. The [merge-upstream skill](.claude/skills/merge-upstream/SKILL.md) ports it onto a clean `upstream/<slug>` branch off upstream `next`, reworks it to upstream's conventions, and opens a draft PR there for review. The patch's Ledger entry then records the PR as _open_; it becomes _rejected_ if upstream closes the PR, or _landed in vX.Y.Z_ when a merged stable tag ships it.
