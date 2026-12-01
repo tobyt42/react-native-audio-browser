@@ -69,9 +69,44 @@ A single click on EarPods or a one-button Bluetooth remote sends iOS's `togglePl
 
 ## Releases
 
-_Stub. The release pipeline ticket fills this in._
+CI publishes every releasable push to `main` to npm as `@tobyt/react-native-audio-browser`. There is no manual release.
 
-CI publishes releasable pushes to `main` to npm as `@tobyt/react-native-audio-browser`, with the fork's own semver and tags named `tobyt-v<version>`. `package.json` on `main` stays identical to upstream's: the fork's name, repository and version are applied only inside the release runner.
+- **Version.** semantic-release computes it from the Conventional Commits since the last `tobyt-v*` tag, with upstream's rules: a breaking change is major, `feat` minor, and `fix`, `perf`, `refactor`, `docs`, `chore` and reverts patch. Upstream commits merged in with a new Upstream Base count too, so an upstream `fix:` makes a patch release. `ci:`, `build:`, `test:` and `style:` commits release nothing.
+- **Tags.** Releases are tagged `tobyt-v<version>`, so they never clash with upstream's `v*` tags. The unpublished seed tag `tobyt-v1.0.1` sits on upstream's v1.0.1 commit, which makes the first publish 1.1.0.
+- **Nothing is committed to `main`.** `package.json` on `main` stays identical to upstream's, version included. The release runner sets the version, and the fork's `name`, `repository`, `bugs` and `homepage`, in its own copy only. npm provenance checks `repository.url` against the repository that built the package, so the published manifest must name the fork.
+- **Notes.** Release notes go to GitHub Releases, not `CHANGELOG.md` (upstream edits that file). They open with the Upstream Base: the newest upstream stable `v*` tag reachable from the release commit.
+
+### The pieces
+
+All of them are files upstream does not have, so upstream merges never conflict with them. Upstream's `release.config.cjs` and `.github/workflows/release.yml` stay unedited, and upstream's Release workflow stays disabled in the fork's Actions settings.
+
+- [`scripts/fork-release/config.ts`](scripts/fork-release/config.ts) is the semantic-release configuration: `main` only, commit-analyzer and release-notes-generator with the conventionalcommits preset, `@semantic-release/npm`, and `@semantic-release/github` with no success comments, released labels or failure issues. There is no `@semantic-release/git` or `@semantic-release/changelog`. semantic-release always loads upstream's `release.config.cjs`, so [`release.ts`](scripts/fork-release/release.ts) passes this configuration through the API, where it overrides the file.
+- [`forkIdentity.ts`](scripts/fork-release/forkIdentity.ts) holds the fork identity. [`apply-identity.ts`](scripts/fork-release/apply-identity.ts) writes it into the runner's `package.json`, and [`check-pack.ts`](scripts/fork-release/check-pack.ts) packs the package with `npm pack` and fails unless the packed manifest carries it.
+- [`upstreamBase.ts`](scripts/fork-release/upstreamBase.ts) finds the Upstream Base for the release notes.
+- [`.github/workflows/fork-release.yml`](.github/workflows/fork-release.yml) publishes. It runs on push to `main` and on manual dispatch, and never cancels a running release. Its gate job, copied from upstream's, waits for Test to succeed on the same commit and holds no secrets. The release job runs in the `npm-publish` environment, which only `main` can deploy to. It is the only job with `id-token: write`, which npm trusted publishing needs; it also has `contents: write`, for the tag and the GitHub Release. It runs Node 24, restores no dependency cache, persists no checkout credentials, and publishes with provenance. There is no npm token.
+- [`.github/workflows/fork-release-check.yml`](.github/workflows/fork-release-check.yml) runs on pull requests to `main`. It does a release dry run, then applies the identity and checks the pack. It holds no publishing rights.
+
+### Running a dry run locally
+
+```bash
+git fetch --no-tags https://github.com/radio-garden/react-native-audio-browser.git 'refs/tags/v*:refs/tags/v*'
+git fetch origin --tags
+node scripts/fork-release/release.ts --dry-run
+```
+
+The dry run releases from the branch checked out, standing in for `main`, against the local clone. It needs no credentials, publishes nothing and pushes nothing. It prints the next version and the release notes. It skips the npm and GitHub credential checks, which only the publish job can pass. Until the seed tag is on `origin`, create it locally to see what the first publish will be (`git tag tobyt-v1.0.1 v1.0.1`), and delete it afterwards.
+
+### One-off setup
+
+[`scripts/fork-release/setup-wizard.sh`](scripts/fork-release/setup-wizard.sh) walks through the manual steps, in order. Run it from the repository root, with `gh` and `npm` installed. Re-running it skips the steps already done.
+
+1. Publish the placeholder `0.0.0` by hand. npm only allows a trusted publisher on a package that exists.
+2. Add the trusted publisher on npmjs.com: GitHub Actions, `tobyt42/react-native-audio-browser`, workflow `fork-release.yml`, environment `npm-publish`.
+3. Create the `npm-publish` environment, restricted to `main`.
+4. Push the seed tag `tobyt-v1.0.1` on upstream's v1.0.1 commit.
+5. After 1.1.0 is out, deprecate `0.0.0`.
+
+Renaming `fork-release.yml` breaks publishing until the trusted publisher on npmjs.com names the new file.
 
 ## Merging upstream
 
