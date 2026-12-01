@@ -75,12 +75,16 @@ CI publishes releasable pushes to `main` to npm as `@tobyt/react-native-audio-br
 
 ## Merging upstream
 
-_Stub. The merge-upstream skill ticket fills this in._
+Fork `main` takes upstream changes by merging upstream stable `v*` tags, never by rebasing and never from upstream `next`. Published `tobyt-v*` tags hang off `main`'s history, so `main` is never rewritten. A weekly check opens a "Merge upstream vX.Y.Z" issue for each new stable tag, and the [merge-upstream skill](.claude/skills/merge-upstream/SKILL.md) does the merge in a PR that closes it.
 
-Only upstream stable `v*` tags are merged into `main`, never rebased onto and never upstream `next`. On a conflict, the Patch Ledger decides which side wins. After the merge, update the Ledger and the README's "How this fork differs" section.
+The Patch Ledger decides each conflict:
+
+- _open_, and the tag ships the upstream PR: take upstream's version, keep the patch's behaviour tests green, and mark it _landed in vX.Y.Z_.
+- _open_ but not shipped, _rejected_ or _not offered_: keep ours, adapted to the new base.
+- `package.json`: take upstream's, because the fork's identity is applied at publish time.
+
+The merge PR runs the full local suite, sets the Upstream Base above, and removes landed patches from the README's "How this fork differs". A fix that upstream has only on `next` comes in by cherry-pick instead, as a new Fork Patch with its own Ledger entry; the same skill covers that.
 
 ## Offering a patch upstream
 
-_Stub. A later ticket fills this in._
-
-A Fork Patch is offered upstream case by case, by porting it onto a clean branch off upstream `next` and opening a PR there in upstream's format. Update the patch's Ledger entry when the PR opens and when upstream closes or merges it.
+A Fork Patch is offered upstream case by case. The [merge-upstream skill](.claude/skills/merge-upstream/SKILL.md) ports it onto a clean `upstream/<slug>` branch off upstream `next`, reworks it to upstream's conventions, and opens a draft PR there for review. The patch's Ledger entry then records the PR as _open_; it becomes _rejected_ if upstream closes the PR, or _landed in vX.Y.Z_ when a merged stable tag ships it.
