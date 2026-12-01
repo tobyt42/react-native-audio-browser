@@ -95,4 +95,4 @@ This is an **alpha product** - we do not care about breaking changes. Feel free 
 
 ## This is a fork
 
-This repository is a fork: upstream's latest stable release plus Fork Patches. Read [`FORK.md`](FORK.md) before changing anything; it lists the patches and how the fork follows upstream. To merge an upstream tag, cherry-pick from upstream `next`, or offer a patch upstream, use the `merge-upstream` skill.
+This repository is a fork: upstream's latest stable release plus Fork Patches. Read [`FORK.md`](FORK.md) before changing anything; it lists the patches and how the fork follows upstream. Fork-only decisions are ADRs in [`docs/fork-adr/`](docs/fork-adr/), apart from upstream's `docs/adr/`. To merge an upstream tag, cherry-pick from upstream `next`, or offer a patch upstream, use the `merge-upstream` skill.
