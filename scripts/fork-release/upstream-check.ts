@@ -4,24 +4,13 @@
  * the weekly Upstream check workflow can open a "Merge upstream" issue.
  * FORK.md describes the check.
  *
- * Usage: `node scripts/upstream-check.ts <upstream-tags> <merged-tags>`.
+ * Usage: `node scripts/fork-release/upstream-check.ts <upstream-tags> <merged-tags>`.
  * Each argument is a file holding one tag per line, or the output of
  * `git ls-remote --tags`. Prints the tag, or nothing when there is none.
  */
 import { readFileSync, realpathSync } from 'node:fs'
 import { fileURLToPath } from 'node:url'
-
-/** Upstream's stable tags. Pre-releases and the fork's `tobyt-v*` never match. */
-const STABLE = /^v(\d+)\.(\d+)\.(\d+)$/
-
-const version = (tag: string) => STABLE.exec(tag)?.slice(1).map(Number)
-
-const newer = (a: number[], b: number[]) => {
-  for (let i = 0; i < 3; i++) {
-    if (a[i] !== b[i]) return a[i]! > b[i]!
-  }
-  return false
-}
+import { newestStableTag } from './stableTags.ts'
 
 /**
  * The newest stable tag in `upstreamTags`, unless `mergedTags` already holds
@@ -32,13 +21,9 @@ export function newestUnmergedTag(
   upstreamTags: readonly string[],
   mergedTags: readonly string[]
 ): string | undefined {
-  let newest: { tag: string; version: number[] } | undefined
-  for (const tag of upstreamTags) {
-    const v = version(tag)
-    if (v && (!newest || newer(v, newest.version))) newest = { tag, version: v }
-  }
-  if (!newest || mergedTags.includes(newest.tag)) return undefined
-  return newest.tag
+  const newest = newestStableTag(upstreamTags)
+  if (!newest || mergedTags.includes(newest)) return undefined
+  return newest
 }
 
 /** Tag names from one-per-line text or `git ls-remote --tags` output. */
@@ -66,7 +51,7 @@ if (isMain()) {
   const [upstream, merged] = process.argv.slice(2)
   if (!upstream || !merged) {
     console.error(
-      'usage: node scripts/upstream-check.ts <upstream-tags> <merged-tags>'
+      'usage: node scripts/fork-release/upstream-check.ts <upstream-tags> <merged-tags>'
     )
     process.exit(2)
   }

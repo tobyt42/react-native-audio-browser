@@ -1,24 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { findUpstreamBase, upstreamBaseNote } from './upstreamBase'
-
-describe('findUpstreamBase', () => {
-  it('finds no Upstream Base when no upstream tag is reachable', () => {
-    expect(findUpstreamBase([])).toBeUndefined()
-  })
-
-  it('picks the newest stable tag by version, not by name', () => {
-    expect(findUpstreamBase(['v1.9.0', 'v1.10.0', 'v0.2.0'])).toBe('v1.10.0')
-  })
-
-  it('ignores upstream pre-release tags', () => {
-    expect(findUpstreamBase(['v1.0.1', 'v1.1.0-next.3'])).toBe('v1.0.1')
-  })
-
-  it("ignores the fork's own release tags", () => {
-    expect(findUpstreamBase(['tobyt-v1.1.0', 'v1.0.1'])).toBe('v1.0.1')
-    expect(findUpstreamBase(['tobyt-v1.1.0'])).toBeUndefined()
-  })
-})
+import { upstreamBaseNote } from './upstreamBase'
 
 describe('upstreamBaseNote', () => {
   it('names the Upstream Base and links the Patch Ledger as released', () => {

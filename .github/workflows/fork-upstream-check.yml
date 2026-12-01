@@ -42,7 +42,7 @@ jobs:
           # Fetch upstream's v* tags so the ones main has merged resolve here.
           git fetch --no-tags "$upstream" '+refs/tags/v*:refs/tags/v*'
           git tag --merged HEAD --list 'v*' > "$RUNNER_TEMP/merged-tags"
-          tag=$(node scripts/upstream-check.ts "$RUNNER_TEMP/upstream-tags" "$RUNNER_TEMP/merged-tags")
+          tag=$(node scripts/fork-release/upstream-check.ts "$RUNNER_TEMP/upstream-tags" "$RUNNER_TEMP/merged-tags")
           echo "tag=$tag" >> "$GITHUB_OUTPUT"
           echo "Newest unmerged upstream stable tag: ${tag:-none}"
 
