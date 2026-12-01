@@ -79,6 +79,10 @@ _Stub. The merge-upstream skill ticket fills this in._
 
 Only upstream stable `v*` tags are merged into `main`, never rebased onto and never upstream `next`. On a conflict, the Patch Ledger decides which side wins. After the merge, update the Ledger and the README's "How this fork differs" section.
 
+## Upstream check
+
+The [Upstream check workflow](.github/workflows/fork-upstream-check.yml) runs every Monday and on manual dispatch. It compares upstream's tags with the `v*` tags `main` has merged, using [`scripts/upstream-check.ts`](scripts/upstream-check.ts), which ignores pre-release tags and the fork's own `tobyt-v*` tags. When upstream's newest stable tag is not merged, it opens an issue "Merge upstream vX.Y.Z", labelled `ready-for-agent`, that points to the merge-upstream skill. It opens one issue per tag: if an issue with that exact title exists, open or closed, it opens none.
+
 ## Offering a patch upstream
 
 _Stub. A later ticket fills this in._
