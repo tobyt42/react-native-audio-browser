@@ -10,7 +10,7 @@ These terms describe the fork, not the player, so they live here and not in [`GL
 
 - **Upstream Base**: the upstream stable `v*` tag most recently merged into fork `main`. Today it is **v1.0.1**.
 - **Fork Patch**: one change the fork carries on top of the Upstream Base. A Fork Patch can span several commits.
-- **Patch Ledger**: the list of Fork Patches below, each with the status of its upstream PR: _not offered_, _open_, _rejected_, _merged to next_ (merged upstream, not yet in a stable tag) or _landed in vX.Y.Z_.
+- **Patch Ledger**: the list of Fork Patches below, each with the status of its upstream PR: _not offered_, _open_, _rejected_, _merged to next_ (merged upstream, not yet in a stable tag) or _landed in vX.Y.Z_. A patch's section also lists its **upstream differences**: where the maintainer changed what we offered, each marked breaking or compatible for the fork's consumers.
 
 ## Patch Ledger
 
@@ -65,7 +65,8 @@ A gate request kind `{ kind: 'play', tracks }`, asked of the resolver only: befo
 A single click on EarPods or a one-button Bluetooth remote sends iOS's `togglePlayPause` remote command, which v1.0.1 ignores. The patch adds a `.togglePlayPause` remote command, maps it to `MPRemoteCommandCenter.togglePlayPauseCommand`, and enables it whenever the play or pause capability is not `false`. A click pauses when the player is playing and plays otherwise, through the existing remote play and pause callbacks. Android's media session already handles headset clicks.
 
 - Commits: `c110cc46`.
-- Upstream: upstream PR 464, merged to upstream `next` on 2026-11-23 and not yet in a stable tag. The merged version has a different callback shape from this patch. When an upstream stable tag ships it, the merge takes upstream's version and this entry becomes _landed in vX.Y.Z_.
+- Upstream: upstream PR 464, merged to upstream `next` on 2026-11-23 and not yet in a stable tag. When an upstream stable tag ships it, the merge takes upstream's version and this entry becomes _landed in vX.Y.Z_.
+- Upstream differences: a different callback shape. Not yet itemised; the merge-upstream skill's path 4 lists them.
 
 ## Releases
 
@@ -116,11 +117,11 @@ Fork `main` takes upstream changes by merging upstream stable `v*` tags, never b
 
 The Patch Ledger decides each conflict:
 
-- _open_ or _merged to next_, and the tag ships the upstream PR: take upstream's version, keep the patch's behaviour tests green, and mark it _landed in vX.Y.Z_.
+- _open_ or _merged to next_, and the tag ships the upstream PR: take upstream's version, move the patch's tests and docs to upstream's API, and mark it _landed in vX.Y.Z_. If the maintainer changed our API on the way in, that is a breaking change for the fork's consumers, so the merge releases a new major version.
 - _open_ or _merged to next_ but not shipped, _rejected_ or _not offered_: keep ours, adapted to the new base.
 - `package.json`: take upstream's, because the fork's identity is applied at publish time.
 
-The merge PR runs the full local suite, sets the Upstream Base above, and removes landed patches from the README's "How this fork differs". A fix that upstream has only on `next` comes in by cherry-pick instead, as a new Fork Patch with its own Ledger entry; the same skill covers that.
+The merge PR runs the full local suite, sets the Upstream Base above, and removes landed patches from the README's "How this fork differs". A fix that upstream has only on `next` comes in by cherry-pick instead, as a new Fork Patch with its own Ledger entry; the same skill covers that. When the maintainer changes, merges or closes one of our upstream PRs, the skill's path 4 updates that patch's status and upstream differences, before any tag ships it.
 
 ## Upstream check
 
