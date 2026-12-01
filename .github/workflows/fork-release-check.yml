@@ -1,0 +1,54 @@
+# Checks the fork's release configuration on pull requests to main, before a
+# broken one can merge. It publishes nothing and holds no publishing rights.
+# See FORK.md, "Releases".
+name: Fork Release Check
+
+on:
+  pull_request:
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  dry-run:
+    name: Release dry run
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Fetch upstream's tags
+        run: git fetch --no-tags https://github.com/radio-garden/react-native-audio-browser.git 'refs/tags/v*:refs/tags/v*'
+
+      # The dry run releases from the branch checked out, standing in for main.
+      # A pull request checks out a detached merge commit.
+      - name: Name the merge commit's branch
+        run: git checkout -B fork-release-dry-run
+
+      - name: Enable Corepack
+        run: corepack enable
+      - name: Setup Node.js
+        uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+        with:
+          node-version: '24'
+          cache: 'yarn'
+
+      - name: Install npm dependencies
+        run: yarn install --immutable
+
+      - name: Dry run
+        run: node scripts/fork-release/release.ts --dry-run
+
+      - name: Apply the fork identity
+        run: node scripts/fork-release/apply-identity.ts
+
+      - name: Check the packed manifest
+        run: node scripts/fork-release/check-pack.ts
