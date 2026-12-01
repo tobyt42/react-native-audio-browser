@@ -12,7 +12,11 @@
  */
 import { execFileSync } from 'node:child_process'
 import semanticRelease from 'semantic-release'
-import { forkReleaseConfig, localRemoteEnv } from './config.ts'
+import {
+  type ForkReleaseMode,
+  forkReleaseConfig,
+  localRemoteEnv
+} from './config.ts'
 
 const dryRun = process.argv.includes('--dry-run')
 const cwd = process.cwd()
@@ -20,7 +24,7 @@ const cwd = process.cwd()
 const git = (...args: string[]) =>
   execFileSync('git', args, { cwd, encoding: 'utf8' }).trim()
 
-let mode: Parameters<typeof forkReleaseConfig>[0] = { dryRun: false }
+let mode: ForkReleaseMode = { dryRun: false }
 
 if (dryRun) {
   const branch = git('rev-parse', '--abbrev-ref', 'HEAD')

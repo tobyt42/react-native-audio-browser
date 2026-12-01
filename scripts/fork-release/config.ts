@@ -45,7 +45,7 @@ const upstreamBasePlugin = {
   }
 }
 
-const FORK_URL = `https://github.com/${FORK_REPO}.git`
+const FORK_GIT_URL = `https://github.com/${FORK_REPO}.git`
 
 export type ForkReleaseMode =
   | { dryRun: false }
@@ -102,7 +102,7 @@ export function forkReleaseConfig(mode: ForkReleaseMode): Options {
   return {
     branches: [mode.dryRun ? mode.branch : 'main'],
     tagFormat: TAG_FORMAT,
-    repositoryUrl: FORK_URL,
+    repositoryUrl: FORK_GIT_URL,
     plugins,
     ...(mode.dryRun && {
       // npm and GitHub verify their credentials here, which a pull request
@@ -122,6 +122,6 @@ export function localRemoteEnv(cwd: string): Record<string, string> {
   return {
     GIT_CONFIG_COUNT: '1',
     GIT_CONFIG_KEY_0: `url.${cwd}.insteadOf`,
-    GIT_CONFIG_VALUE_0: FORK_URL
+    GIT_CONFIG_VALUE_0: FORK_GIT_URL
   }
 }

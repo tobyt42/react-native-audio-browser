@@ -11,13 +11,13 @@
 export const FORK_REPO = 'tobyt42/react-native-audio-browser'
 export const FORK_NAME = '@tobyt/react-native-audio-browser'
 
-const FORK_URL = `https://github.com/${FORK_REPO}`
+const FORK_WEB_URL = `https://github.com/${FORK_REPO}`
 
 const IDENTITY = {
   name: FORK_NAME,
-  repository: { type: 'git', url: `git+${FORK_URL}.git` },
-  bugs: `${FORK_URL}/issues`,
-  homepage: `${FORK_URL}#readme`
+  repository: { type: 'git', url: `git+${FORK_WEB_URL}.git` },
+  bugs: `${FORK_WEB_URL}/issues`,
+  homepage: `${FORK_WEB_URL}#readme`
 }
 
 type Manifest = Record<string, unknown>
