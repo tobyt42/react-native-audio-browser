@@ -1,10 +1,10 @@
+> [!NOTE]
+> **This is a fork.** It is [react-native-audio-browser](https://www.npmjs.com/package/react-native-audio-browser)'s latest stable release plus a few changes of our own, published to npm as `@tobyt/react-native-audio-browser`. See [How this fork differs](#how-this-fork-differs), and [`FORK.md`](FORK.md) for the full list of changes and how the fork follows upstream.
+
 # react-native-audio-browser
 
 [![npm](https://img.shields.io/npm/v/react-native-audio-browser)](https://www.npmjs.com/package/react-native-audio-browser)
 [![license](https://img.shields.io/npm/l/react-native-audio-browser)](LICENSE)
-
-> [!NOTE]
-> **This is a fork.** It is [react-native-audio-browser](https://www.npmjs.com/package/react-native-audio-browser)'s latest stable release plus a few changes of our own, published to npm as `@tobyt/react-native-audio-browser`. See [How this fork differs](#how-this-fork-differs), and [`FORK.md`](FORK.md) for the full list of changes and how the fork follows upstream.
 
 ## How this fork differs
 
