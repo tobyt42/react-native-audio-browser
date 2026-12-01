@@ -78,7 +78,7 @@ CI publishes every releasable push to `main` to npm as `@tobyt/react-native-audi
 
 ### The pieces
 
-All of them are files upstream does not have, so upstream merges never conflict with them. Upstream's `release.config.cjs` and `.github/workflows/release.yml` stay unedited, and upstream's Release workflow stays disabled in the fork's Actions settings.
+All of them are files upstream does not have, so upstream merges never conflict with them. Upstream's `release.config.cjs` and `.github/workflows/release.yml` stay unedited, and upstream's Release workflow stays disabled in the fork's Actions settings. `fork-release.yml` is meant to be the only workflow with `id-token: write` that can run in the fork; upstream's `release.yml` also has it and also runs on push to `main`, which is why it stays disabled.
 
 - [`scripts/fork-release/config.ts`](scripts/fork-release/config.ts) is the semantic-release configuration: `main` only, commit-analyzer and release-notes-generator with the conventionalcommits preset, `@semantic-release/npm`, and `@semantic-release/github` with no success comments, released labels or failure issues. There is no `@semantic-release/git` or `@semantic-release/changelog`. semantic-release always loads upstream's `release.config.cjs`, so [`release.ts`](scripts/fork-release/release.ts) passes this configuration through the API, where it overrides the file.
 - [`forkIdentity.ts`](scripts/fork-release/forkIdentity.ts) holds the fork identity. [`apply-identity.ts`](scripts/fork-release/apply-identity.ts) writes it into the runner's `package.json`, and [`check-pack.ts`](scripts/fork-release/check-pack.ts) packs the package with `npm pack` and fails unless the packed manifest carries it and the tarball holds the built `lib/`.
@@ -101,11 +101,12 @@ The dry run releases from the branch checked out, standing in for `main`, agains
 
 [`scripts/fork-release/setup-wizard.sh`](scripts/fork-release/setup-wizard.sh) walks through the manual steps, in order. Run it from the repository root, with `gh` and `npm` installed. Re-running it skips the steps already done.
 
-1. Publish the placeholder `0.0.0` by hand. npm only allows a trusted publisher on a package that exists.
-2. Add the trusted publisher on npmjs.com: GitHub Actions, `tobyt42/react-native-audio-browser`, workflow `fork-release.yml`, environment `npm-publish`.
-3. Create the `npm-publish` environment, restricted to `main`.
-4. Push the seed tag `tobyt-v1.0.1` on upstream's v1.0.1 commit.
-5. After 1.1.0 is out, deprecate `0.0.0`.
+1. Check, read-only, that upstream's `release.yml` is disabled in the fork's Actions settings. If it is not, the wizard stops and says how to disable it.
+2. Publish the placeholder `0.0.0` by hand. npm only allows a trusted publisher on a package that exists.
+3. Add the trusted publisher on npmjs.com: GitHub Actions, `tobyt42/react-native-audio-browser`, workflow `fork-release.yml`, environment `npm-publish`.
+4. Create the `npm-publish` environment, restricted to `main`.
+5. Push the seed tag `tobyt-v1.0.1` on upstream's v1.0.1 commit.
+6. After 1.1.0 is out, deprecate `0.0.0`.
 
 Renaming `fork-release.yml` breaks publishing until the trusted publisher on npmjs.com names the new file.
 

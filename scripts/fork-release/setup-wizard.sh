@@ -200,7 +200,7 @@ finish() {
 
 run_wizard() {
 
-TOTAL_STAGES=5
+TOTAL_STAGES=6
 
 PACKAGE="@tobyt/react-native-audio-browser"
 REPO="tobyt42/react-native-audio-browser"
@@ -209,10 +209,31 @@ WORKFLOW_FILE="fork-release.yml"
 ENVIRONMENT="npm-publish"
 SEED_TAG="tobyt-v1.0.1"
 SEED_BASE="v1.0.1"
+UPSTREAM_RELEASE_WORKFLOW="release.yml"
 
 banner "Fork release setup: $PACKAGE"
 
 # ── 1 ─────────────────────────────────────────────────────────────────────
+stage "GitHub: check that upstream's Release workflow is disabled"
+say "Upstream's $UPSTREAM_RELEASE_WORKFLOW also runs on push to main and holds id-token: write."
+say "$WORKFLOW_FILE must be the only workflow with id-token that can run in the fork."
+say "This stage only reads the workflow's state. It changes nothing."
+if ! command -v gh >/dev/null 2>&1 || ! gh auth status >/dev/null 2>&1; then
+  warn "gh is not installed or not logged in, so the state cannot be read."
+  say "Run gh auth login, then re-run this wizard."
+  exit 1
+fi
+release_state=$(gh api "repos/$REPO/actions/workflows/$UPSTREAM_RELEASE_WORKFLOW" --jq .state)
+if [[ "$release_state" != disabled_* ]]; then
+  warn "$UPSTREAM_RELEASE_WORKFLOW is $release_state on $REPO. It must be disabled."
+  open_url "https://github.com/$REPO/actions/workflows/$UPSTREAM_RELEASE_WORKFLOW"
+  step "Open the workflow's ··· menu, choose Disable workflow, then re-run this wizard."
+  exit 1
+fi
+printf '  %s✓ %s%s is %s\n' "$GREEN" "$UPSTREAM_RELEASE_WORKFLOW" "$RESET" "$release_state"
+pause
+
+# ── 2 ─────────────────────────────────────────────────────────────────────
 stage "npm: publish the placeholder 0.0.0"
 say "npm only lets you add a trusted publisher to a package that exists."
 say "So publish an empty placeholder by hand once. CI publishes every real version."
@@ -244,7 +265,7 @@ JSON
 fi
 pause
 
-# ── 2 ─────────────────────────────────────────────────────────────────────
+# ── 3 ─────────────────────────────────────────────────────────────────────
 stage "npm: add the trusted publisher"
 say "npm then accepts a publish only from this repository's publish workflow,"
 say "authenticated by OIDC. No npm token exists anywhere."
@@ -259,7 +280,7 @@ step "Save. If npm offers it, also set publishing access to require 2FA and disa
 warn "The workflow filename must match exactly. Renaming the workflow breaks publishing."
 pause "Press Enter once the trusted publisher is saved."
 
-# ── 3 ─────────────────────────────────────────────────────────────────────
+# ── 4 ─────────────────────────────────────────────────────────────────────
 stage "GitHub: create the $ENVIRONMENT environment"
 say "The publish job runs in this environment. Only main may deploy to it."
 say "It needs no secret and no required reviewer."
@@ -283,7 +304,7 @@ open_url "https://github.com/$REPO/settings/environments"
 step "Check that $ENVIRONMENT lists main as its only deployment branch."
 pause
 
-# ── 4 ─────────────────────────────────────────────────────────────────────
+# ── 5 ─────────────────────────────────────────────────────────────────────
 stage "Git: push the seed tag $SEED_TAG"
 say "The seed tag marks upstream's $SEED_BASE as the fork's last release. The fork's"
 say "feat: commits since then make the first publish 1.1.0, not 1.0.0."
@@ -303,7 +324,7 @@ step "Next: merge the release pipeline to main. The push publishes 1.1.0."
 open_url "https://github.com/$REPO/actions/workflows/$WORKFLOW_FILE"
 pause "Press Enter once the Fork Release run has published 1.1.0."
 
-# ── 5 ─────────────────────────────────────────────────────────────────────
+# ── 6 ─────────────────────────────────────────────────────────────────────
 stage "npm: deprecate the placeholder"
 say "Once 1.1.0 is out, deprecate 0.0.0 so nobody installs it."
 latest=$(npm view "$PACKAGE" dist-tags.latest 2>/dev/null || true)
