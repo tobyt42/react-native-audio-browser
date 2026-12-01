@@ -1,0 +1,73 @@
+# Fork-only. Opens a "Merge upstream vX.Y.Z" issue when upstream has a stable
+# tag that fork main has not merged. FORK.md describes the check, and the
+# merge-upstream skill does the merge.
+name: Upstream check
+
+permissions:
+  contents: read
+  issues: write
+
+on:
+  schedule:
+    # Mondays, 06:17 UTC.
+    - cron: '17 6 * * 1'
+  workflow_dispatch:
+
+# Two runs at once could both see no issue and both open one.
+concurrency:
+  group: ${{ github.workflow }}
+  cancel-in-progress: false
+
+jobs:
+  check:
+    name: Check for an unmerged upstream stable tag
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          ref: main
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Setup Node.js
+        uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+        with:
+          node-version: '24'
+
+      - name: Find the newest unmerged upstream stable tag
+        id: tag
+        run: |
+          upstream=https://github.com/radio-garden/react-native-audio-browser.git
+          git ls-remote --tags --refs "$upstream" > "$RUNNER_TEMP/upstream-tags"
+          # Fetch upstream's v* tags so the ones main has merged resolve here.
+          git fetch --no-tags "$upstream" '+refs/tags/v*:refs/tags/v*'
+          git tag --merged HEAD --list 'v*' > "$RUNNER_TEMP/merged-tags"
+          tag=$(node scripts/fork-release/upstream-check.ts "$RUNNER_TEMP/upstream-tags" "$RUNNER_TEMP/merged-tags")
+          echo "tag=$tag" >> "$GITHUB_OUTPUT"
+          echo "Newest unmerged upstream stable tag: ${tag:-none}"
+
+      - name: Open an issue unless one exists for the tag
+        if: steps.tag.outputs.tag != ''
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ steps.tag.outputs.tag }}
+        run: |
+          export TITLE="Merge upstream $TAG"
+          # The list API, not search: search lags behind new issues. The exact
+          # title match cannot hit "Merge upstream v1.0.10" for v1.0.1, nor an
+          # unrelated issue that only mentions the tag.
+          existing=$(gh issue list --repo "$GITHUB_REPOSITORY" --state all --limit 1000 \
+            --json number,title --jq '.[] | select(.title == env.TITLE) | .number')
+          if [ -n "$existing" ]; then
+            echo "Issue #$existing already exists for $TAG."
+            exit 0
+          fi
+          skill="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/blob/main/.claude/skills/merge-upstream/SKILL.md"
+          gh issue create --repo "$GITHUB_REPOSITORY" \
+            --title "$TITLE" \
+            --label ready-for-agent \
+            --body "Upstream has released the stable tag \`$TAG\`, and fork \`main\` has not merged it.
+
+          Merge it with the merge-upstream skill: [\`.claude/skills/merge-upstream/SKILL.md\`]($skill). The skill uses the Patch Ledger in [\`FORK.md\`]($GITHUB_SERVER_URL/$GITHUB_REPOSITORY/blob/main/FORK.md) to resolve conflicts.
+
+          Opened by the Upstream check workflow (\`.github/workflows/fork-upstream-check.yml\`)."

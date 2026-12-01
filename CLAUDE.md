@@ -92,3 +92,7 @@ This is an **alpha product** - we do not care about breaking changes. Feel free 
   - [hybrid-objects.md](.claude/nitro/types/hybrid-objects.md) - Passing HybridObject instances for interface-level abstraction
 - [configuration-nitro-json.md](.claude/nitro/configuration-nitro-json.md) - Project configuration options
 - [errors.md](.claude/nitro/errors.md) - Common error patterns and solutions
+
+## This is a fork
+
+This repository is a fork: upstream's latest stable release plus Fork Patches. Read [`FORK.md`](FORK.md) before changing anything; it lists the patches and how the fork follows upstream. Fork-only decisions are ADRs in [`docs/fork-adr/`](docs/fork-adr/), apart from upstream's `docs/adr/`. To merge an upstream tag, cherry-pick from upstream `next`, or offer a patch upstream, use the `merge-upstream` skill.

@@ -1,7 +1,24 @@
+> [!NOTE]
+> **This is a fork.** It is [react-native-audio-browser](https://www.npmjs.com/package/react-native-audio-browser)'s latest stable release plus a few changes of our own, published to npm as `@tobyt/react-native-audio-browser`. See [How this fork differs](#how-this-fork-differs), and [`FORK.md`](FORK.md) for the full list of changes and how the fork follows upstream.
+
 # react-native-audio-browser
 
 [![npm](https://img.shields.io/npm/v/react-native-audio-browser)](https://www.npmjs.com/package/react-native-audio-browser)
 [![license](https://img.shields.io/npm/l/react-native-audio-browser)](LICENSE)
+
+## How this fork differs
+
+The fork adds these features, which the upstream release it is built on lacks:
+
+- **[Channel Mode](website/guide/channel-mode.md)** — `setChannelMode('left' | 'right' | 'stereo')` plays one side of a stereo source in both ears, for rehearsal tracks that put one part on each side.
+- **[Loop Range](website/guide/loop-range.md)** — `setLoopRange({ start, end })` repeats a passage of the active track natively, without depending on JS progress events.
+- **Siri resolves play requests (iOS)** — Siri play and resume requests reach the media intent handler instead of failing at slot resolution.
+- **A play gate for Siri (iOS)** — a gate resolver is asked `{ kind: 'play', tracks }` before Siri resumes playback or plays search results, and can refuse.
+- **Headset play/pause toggle (iOS)** — a single click on EarPods or a one-button Bluetooth remote pauses and resumes playback.
+
+[`FORK.md`](FORK.md) lists every change with its upstream status.
+
+---
 
 Full-featured React Native audio for production apps that span app screens, lock screens, CarPlay, Android Auto, voice controls, and the web, with one shared playback and browse model.
 
