@@ -26,7 +26,7 @@ jobs:
           persist-credentials: false
 
       - name: Fetch upstream's tags
-        run: git fetch --no-tags https://github.com/radio-garden/react-native-audio-browser.git 'refs/tags/v*:refs/tags/v*'
+        run: git fetch --no-tags https://github.com/radio-garden/react-native-audio-browser.git 'refs/tags/v*:refs/upstream-tags/v*'
 
       # The dry run releases from the branch checked out, standing in for main.
       # A pull request checks out a detached merge commit.
