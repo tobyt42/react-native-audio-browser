@@ -212,7 +212,7 @@ class PlayerListener(private val player: Player) : MediaPlayer.Listener {
       val event =
         when (events[i]) {
           MediaPlayer.EVENT_PLAYBACK_STATE_CHANGED ->
-            if (player.holdsPausedThroughLoopEndSeek()) null
+            if (player.consumePinSeekStateChange()) null
             // The session player's state, not the forwarding player's: InterceptingPlayer masks
             // IDLE as READY after a terminal error, which would clear our ERROR state here.
             else
