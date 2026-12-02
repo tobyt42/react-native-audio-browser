@@ -1078,8 +1078,9 @@ class AudioBrowser : HybridAudioBrowserSpec(), ServiceConnection {
   // MARK: Sleep Timer
   // ============================================================================
 
-  override fun setLoopRange(range: LoopRange) =
-    commandPlayer("setLoopRange") { it.setLoopRange(range) }
+  override fun setLoopRange(range: LoopRange) = runBlockingOnMain {
+    setLoopRangeOn(connectedPlayer, range)
+  }
 
   override fun getLoopRange(): LoopRange? = readPlayer(null) { it.getLoopRange() }
 
