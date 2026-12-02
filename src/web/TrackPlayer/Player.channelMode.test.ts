@@ -3,11 +3,12 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import {
   ears,
+  FakeAudioContext,
   installFakeAudioContext,
   onlyAudioContext,
   reachingDestination
 } from '../../test-utils/fakeAudioContext'
-import '../__tests__/lifecycleHarness'
+import { LifecycleHarness, trackA } from '../__tests__/lifecycleHarness'
 import { NativeAudioBrowser } from '../NativeAudioBrowser'
 
 /**
@@ -99,5 +100,60 @@ describe('web Channel Mode', () => {
     expect(ears(ctx, 4)).toEqual({ left: ['L'], right: ['L'] })
     browser.setChannelMode('right')
     expect(ears(ctx, 4)).toEqual({ left: ['R'], right: ['R'] })
+  })
+})
+
+describe('web Channel Mode AudioContext', () => {
+  async function harness(): Promise<LifecycleHarness> {
+    const h = new LifecycleHarness()
+    await h.setup({ web: { audioProcessing: true } })
+    return h
+  }
+
+  it('runs after an async setQueue with playWhenReady, without play()', async () => {
+    const h = await harness()
+    const ctx = onlyAudioContext()
+
+    h.browser.setQueue([trackA], 0)
+    h.browser.setPlayWhenReady(true)
+    await h.flush()
+    await h.completeLoad()
+
+    expect(h.browser.getPlayback().state).toBe('playing')
+    expect(ctx.state).toBe('running')
+    expect(reachingDestination(ctx)).toEqual([[['L'], ['R']]])
+  })
+
+  it('runs after an async load with playWhenReady, without play()', async () => {
+    const h = await harness()
+    const ctx = onlyAudioContext()
+
+    h.browser.setPlayWhenReady(true)
+    h.browser.load(trackA)
+    await h.flush()
+    await h.completeLoad()
+
+    expect(h.browser.getPlayback().state).toBe('playing')
+    expect(ctx.state).toBe('running')
+    expect(reachingDestination(ctx)).toEqual([[['L'], ['R']]])
+  })
+
+  it('closes on dispose(), and a new Player after it plays', async () => {
+    const first = await harness()
+    const firstCtx = onlyAudioContext()
+
+    first.browser.dispose()
+    expect(firstCtx.state).toBe('closed')
+
+    const second = await harness()
+    const [, secondCtx] = FakeAudioContext.instances
+    second.browser.load(trackA)
+    second.browser.play()
+    await second.flush()
+    await second.completeLoad()
+
+    expect(second.browser.getPlayback().state).toBe('playing')
+    expect(secondCtx!.state).toBe('running')
+    expect(reachingDestination(secondCtx!)).toEqual([[['L'], ['R']]])
   })
 })

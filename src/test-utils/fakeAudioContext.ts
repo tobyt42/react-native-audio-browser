@@ -172,8 +172,16 @@ export class FakeAudioContext {
     return new FakeAudioNode('merger', this, inputs)
   }
   resume(): Promise<void> {
+    if (this.state === 'closed') {
+      return Promise.reject(new Error('InvalidStateError'))
+    }
     this.resumes++
     this.state = 'running'
+    return Promise.resolve()
+  }
+  /** Like the real `close()`: final, and a closed context cannot resume. */
+  close(): Promise<void> {
+    this.state = 'closed'
     return Promise.resolve()
   }
 }

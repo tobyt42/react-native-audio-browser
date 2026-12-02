@@ -805,6 +805,12 @@ export class Player {
     return this._channelMode
   }
 
+  /** Closes the Channel Mode's `AudioContext`, for `dispose()`. */
+  protected closeChannelRouter(): void {
+    this.channelRouter?.close()
+    this.channelRouter = undefined
+  }
+
   public getProgress(): Progress {
     const element = this.requireElement()
     let buffered = 0

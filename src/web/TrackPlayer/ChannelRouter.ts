@@ -81,4 +81,13 @@ export class ChannelRouter {
     if (this.context.state === 'running') return
     this.context.resume().catch(() => {})
   }
+
+  /**
+   * Releases the context's audio hardware. Final: a browser caps how many
+   * contexts a page may hold, so a disposed player must not keep its own.
+   */
+  close(): void {
+    if (this.context.state === 'closed') return
+    this.context.close().catch(() => {})
+  }
 }
