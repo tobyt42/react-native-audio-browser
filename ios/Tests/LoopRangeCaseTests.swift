@@ -48,13 +48,15 @@ private struct LoopRangeStep: Decodable {
     let checksSleepTimer: Bool
     let sleepChanges: Int?
     let repeatMode: String?
+    let state: String?
 
-    enum CodingKeys: String, CodingKey { case range, position, positionAtLeast, positionAtMost, changes, cleared, error, activeTrack, playWhenReady, sleepTimer, sleepChanges, repeatMode }
+    enum CodingKeys: String, CodingKey { case range, position, positionAtLeast, positionAtMost, changes, cleared, error, activeTrack, playWhenReady, sleepTimer, sleepChanges, repeatMode, state }
 
     init(from decoder: Decoder) throws {
-      try rejectUnknownKeys(decoder, allowed: ["range", "position", "positionAtLeast", "positionAtMost", "changes", "cleared", "error", "activeTrack", "playWhenReady", "sleepTimer", "sleepChanges", "repeatMode"])
+      try rejectUnknownKeys(decoder, allowed: ["range", "position", "positionAtLeast", "positionAtMost", "changes", "cleared", "error", "activeTrack", "playWhenReady", "sleepTimer", "sleepChanges", "repeatMode", "state"])
       let c = try decoder.container(keyedBy: CodingKeys.self)
       repeatMode = try c.decodeIfPresent(String.self, forKey: .repeatMode)
+      state = try c.decodeIfPresent(String.self, forKey: .state)
       playWhenReady = try c.decodeIfPresent(Bool.self, forKey: .playWhenReady)
       checksSleepTimer = c.contains(.sleepTimer)
       sleepTimer = try c.decodeIfPresent(String.self, forKey: .sleepTimer)
@@ -216,6 +218,10 @@ struct LoopRangeCaseTests {
                 remaining = 0
               }
             }
+            // AVPlayer reports the pause a dropped intent caused, as play reports .avPlayerPlaying.
+            if !player.playWhenReady, !engine.isPlaying {
+              engine.emit(.timeControlStatus(.paused, waitingForNoItem: false))
+            }
             if step.action == .advanceToLoop { #expect(looped) }
             if step.action == .advanceToPause { #expect(!player.playWhenReady) }
           }
@@ -233,6 +239,7 @@ struct LoopRangeCaseTests {
         let context = Comment(rawValue: testCase.name)
         if let mode = expected.repeatMode { #expect(player.repeatMode == RepeatMode(fromString: mode), context) }
         if let intent = expected.playWhenReady { #expect(player.playWhenReady == intent, context) }
+        if let state = expected.state { #expect("\(player.state)" == state, context) }
         if let count = expected.sleepChanges { #expect(callbacks.sleepTimerChanges.count == count, context) }
         if expected.checksSleepTimer {
           if expected.sleepTimer == "end" { #expect(player.sleepTimerManager.willSleepWhenCurrentItemReachesEnd, context) }

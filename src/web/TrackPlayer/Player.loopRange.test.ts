@@ -336,6 +336,9 @@ describe('Loop Range shared conformance', () => {
             case 'playWhenReady':
               expect(player.playWhenReady).toBe(value)
               break
+            case 'state':
+              expect(player.getPlayback().state).toBe(value)
+              break
             case 'activeTrack':
               expect(player.getActiveTrack()?.id).toBe(value ?? undefined)
               break

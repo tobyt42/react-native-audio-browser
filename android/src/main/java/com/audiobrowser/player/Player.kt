@@ -160,6 +160,10 @@ internal constructor(
 
   private var loopRange: LoopRange? = null
   private var loopRangeMessage: PlayerMessage? = null
+  /** The end-of-track sleep timer paused at the loop end: a play from there restarts the loop. */
+  private var loopRangePausedAtEnd = false
+  /** The seek that pins the position at the loop end after that pause has yet to settle. */
+  private var loopEndSeekSettling = false
 
   fun getLoopRange(): LoopRange? = loopRange
 
@@ -173,6 +177,7 @@ internal constructor(
     val track = requireNotNull(currentTrack) { "Loop Range requires an Active Track" }
     require(track.live != true) { "Loop Range is not available for a live Active Track" }
     loopRange = range
+    loopRangePausedAtEnd = false
     callbacks?.onLoopRangeChanged(LoopRangeChangedEvent(range))
     armLoopRange()
   }
@@ -180,6 +185,7 @@ internal constructor(
   fun clearLoopRange(): Boolean {
     if (loopRange == null) return false
     loopRange = null
+    loopRangePausedAtEnd = false
     loopRangeMessage?.cancel()
     loopRangeMessage = null
     exoPlayer.pauseAtEndOfMediaItems = false
@@ -190,6 +196,35 @@ internal constructor(
   internal val isLoopRangeHoldingTrackEnd: Boolean
     get() = loopRangeMessage != null && exoPlayer.pauseAtEndOfMediaItems
 
+  /**
+   * The pin seek re-buffers, which would settle READY: the pause the sleep timer made holds as
+   * PAUSED, as it does anywhere else in the track. Consumed once the engine is past buffering.
+   */
+  internal fun holdsPausedThroughLoopEndSeek(): Boolean {
+    if (!loopEndSeekSettling) return false
+    val state = exoPlayer.playbackState
+    if (state != MediaPlayer.STATE_BUFFERING) loopEndSeekSettling = false
+    return !playWhenReady &&
+      (state == MediaPlayer.STATE_BUFFERING || state == MediaPlayer.STATE_READY)
+  }
+
+  /** Paused at the loop end by the sleep timer: a play resumes from the loop start. */
+  private fun restartLoopRangeAfterSleep() {
+    if (!loopRangePausedAtEnd) return
+    loopRangePausedAtEnd = false
+    loopEndSeekSettling = false
+    val range = loopRange ?: return
+    if (exoPlayer.currentPosition >= loopRangeEndMs(range)) {
+      exoPlayer.seekTo((range.start * 1000).toLong())
+    }
+  }
+
+  private fun loopRangeEndMs(range: LoopRange): Long {
+    val requestedEndMs = (range.end * 1000).toLong()
+    val durationMs = exoPlayer.duration
+    return if (durationMs > 0) minOf(requestedEndMs, durationMs) else requestedEndMs
+  }
+
   internal fun armLoopRange() {
     loopRangeMessage?.cancel()
     loopRangeMessage = null
@@ -197,7 +232,7 @@ internal constructor(
     val range = loopRange ?: return
     val requestedEndMs = (range.end * 1000).toLong()
     val durationMs = exoPlayer.duration
-    val endMs = if (durationMs > 0) minOf(requestedEndMs, durationMs) else requestedEndMs
+    val endMs = loopRangeEndMs(range)
     if ((range.start * 1000).toLong() >= endMs) return
     if (exoPlayer.currentPosition >= endMs || exoPlayer.currentMediaItem == null) return
     // Hold the item before Media3's native repeat/advance can run. The main-thread position
@@ -210,6 +245,8 @@ internal constructor(
           if (loopRange === range) {
             if (sleepTimer.onTrackEnd()) {
               exoPlayer.seekTo(endMs)
+              loopRangePausedAtEnd = true
+              loopEndSeekSettling = true
             } else if (exoPlayer.playWhenReady || isLoopRangeHoldingTrackEnd) {
               exoPlayer.seekTo((range.start * 1000).toLong())
               exoPlayer.playWhenReady = true
@@ -472,6 +509,7 @@ internal constructor(
       // ExoPlayer's setPlayWhenReady(true) neither restarts an ended engine (media3 replays only on
       // its media-button path) nor loads an idle one. Here in the setter so every writer plays
       // alike: play(), togglePlayback(), JS, the session.
+      if (value) restartLoopRangeAfterSleep()
       if (value && sessionPlayer.playbackState == MediaPlayer.STATE_ENDED) {
         sessionPlayer.seekToDefaultPosition()
       }
