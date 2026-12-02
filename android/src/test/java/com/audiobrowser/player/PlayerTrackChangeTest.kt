@@ -52,6 +52,26 @@ class PlayerTrackChangeTest {
     assertEquals(listOf<TimedMetadata?>(null), seenAtTrackChange)
   }
 
+  /** Web announces the same flow; see the parity cases in src/web/__tests__/lifecycle.test.ts. */
+  @Test
+  fun `skipping between queue entries holding the same Track announces the change`() {
+    val track = TestFixtures.track(src = "https://s/a.mp3")
+    player.setup(PlayerSetupOptions())
+    player.setQueue(arrayOf(track, track))
+    idle()
+    var announced = 0
+    player.callbacks =
+      mock(Callbacks::class.java) { invocation ->
+        if (invocation.method.name == "onPlaybackActiveTrackChanged") announced++
+        Answers.RETURNS_DEFAULTS.answer(invocation)
+      }
+
+    player.skipTo(1)
+    idle()
+
+    assertEquals(1, announced)
+  }
+
   private fun icy(title: String) =
     Metadata(IcyInfo("StreamTitle='$title';".toByteArray(), title, null))
 

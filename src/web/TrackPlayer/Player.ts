@@ -51,6 +51,11 @@ export interface LoadOptions {
    * `super.load()` after it, once the flag has been reset.
    */
   reprepare?: boolean
+  /**
+   * Whether this load reloads the current queue entry rather than changing
+   * the Active Track — a skip to the entry already current while stopped.
+   */
+  reloadsActiveTrack?: boolean
   /** Headers resolved from the media configuration, applied to Shaka's requests. */
   headers?: Record<string, string>
   /**
