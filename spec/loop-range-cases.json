@@ -1,5 +1,5 @@
 {
-  "about": "Loop Range Player conformance cases for Android, iOS and web. Each case starts with a paused, non-live Active Track of duration 30 seconds at position 0, repeat off, no sleep timer and progress events disabled. All positions and durations are seconds. Steps are public actions: set(range), clear, seek(position), seekBy(offset), remoteSeek(position), play, advance(seconds). advance drives real playback on Android, engine boundary events on iOS and media element position events on web. Optional expect fields assert observable state after the action: range (null means none), position (within 0.25 seconds), changes (cumulative Loop Range change event count), cleared (clear return value). Every runner must reject unknown actions. platforms, if present, limits a case to those runners. Cases may set track:null (none), track:{live:true}, or durationKnown:false (prepare resolves duration). prepare makes the current item ready. advanceToLoop(seconds) plays for at most that many seconds until observing a backward position jump, then asserts at the loop start; it tolerates engine seek/rebuffer latency. expect.error is a substring of the thrown message, and rejected sets leave state unchanged. positionAtLeast/positionAtMost bound a position when native published clocks have coarse cadence. Lifecycle actions queue(tracks, index), next, previous, skip(index), loadTrack(trackId), endTrack and restore drive queue changes. Track IDs select 30-second fixture Tracks. activeTrack checks the Active Track ID. Restore cases run only on native platforms, because web has no Restore. favorite restamps the Active Track favorite metadata without changing its identity. Android-only remoteOutput(output) waits for Cast/Sonos takeover or local handback; beginRemoteOutput(output) holds URL resolution before takeover, and cancelRemoteOutput cancels that pending handover. Ticket15 adds repeat(mode), sleepAtTrackEnd, sleepAfter(seconds), advanceToPause(seconds), and repeatMode/playWhenReady/sleepTimer/sleepChanges assertions.",
+  "about": "Loop Range Player conformance cases for Android, iOS and web. Each case starts with a paused, non-live Active Track of duration 30 seconds at position 0, repeat off, no sleep timer and progress events disabled. All positions and durations are seconds. Steps are public actions: set(range), clear, seek(position), seekBy(offset), remoteSeek(position), play, advance(seconds). advance drives real playback on Android, engine boundary events on iOS and media element position events on web. Optional expect fields assert observable state after the action: range (null means none), position (within 0.25 seconds), changes (cumulative Loop Range change event count), cleared (clear return value). Every runner must reject unknown actions. platforms, if present, limits a case to those runners. Cases may set track:null (none), track:{live:true}, or durationKnown:false (prepare resolves duration). prepare makes the current item ready. advanceToLoop(seconds) plays for at most that many seconds until observing a backward position jump, then asserts at the loop start; it tolerates engine seek/rebuffer latency. expect.error is a substring of the thrown message, and rejected sets leave state unchanged. positionAtLeast/positionAtMost bound a position when native published clocks have coarse cadence. Lifecycle actions queue(tracks, index), next, previous, skip(index), loadTrack(trackId), endTrack and restore drive queue changes. Track IDs select 30-second fixture Tracks. activeTrack checks the Active Track ID. Restore cases run only on native platforms, because web has no Restore. favorite restamps the Active Track favorite metadata without changing its identity. Android-only remoteOutput(output) waits for Cast/Sonos takeover or local handback; beginRemoteOutput(output) holds URL resolution before takeover, and cancelRemoteOutput cancels that pending handover. Ticket15 adds repeat(mode), sleepAtTrackEnd, sleepAfter(seconds), advanceToPause(seconds), and repeatMode/playWhenReady/sleepTimer/sleepChanges assertions. state asserts the published playback state (playing, paused, ...).",
   "cases": [
     {
       "name": "playback loops without progress events and keeps looping",
@@ -1243,6 +1243,64 @@
           "expect": {
             "position": 2,
             "playWhenReady": false
+          }
+        }
+      ]
+    },
+    {
+      "name": "play after a sleep timer pause at the Loop Range end resumes from the loop start",
+      "steps": [
+        {
+          "action": "queue",
+          "tracks": ["a", "b"]
+        },
+        {
+          "action": "set",
+          "range": {
+            "start": 1,
+            "end": 2
+          }
+        },
+        {
+          "action": "seek",
+          "position": 1.5
+        },
+        {
+          "action": "play"
+        },
+        {
+          "action": "sleepAtTrackEnd"
+        },
+        {
+          "action": "advanceToPause",
+          "seconds": 2,
+          "expect": {
+            "state": "paused",
+            "playWhenReady": false,
+            "position": 2,
+            "sleepTimer": null
+          }
+        },
+        {
+          "action": "play",
+          "expect": {
+            "state": "playing",
+            "playWhenReady": true
+          }
+        },
+        {
+          "action": "advance",
+          "seconds": 0.5,
+          "expect": {
+            "state": "playing",
+            "positionAtLeast": 1,
+            "positionAtMost": 1.75,
+            "activeTrack": "a",
+            "range": {
+              "start": 1,
+              "end": 2
+            },
+            "changes": 1
           }
         }
       ]

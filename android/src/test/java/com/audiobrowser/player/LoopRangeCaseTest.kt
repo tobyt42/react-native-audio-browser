@@ -308,6 +308,12 @@ class LoopRangeCaseTest {
               assertEquals(name + ": intent event", value.jsonPrimitive.boolean, reportedIntent)
             }
             "sleepChanges" -> assertEquals(name, value.jsonPrimitive.int, sleepChanges)
+            "state" ->
+              assertEquals(
+                name,
+                value.jsonPrimitive.content,
+                player.getPlayback().state.name.lowercase(),
+              )
             "sleepTimer" ->
               if (value is JsonNull) assertTrue(name, player.sleepTimer.get().isFirst)
               else if (value.jsonPrimitive.content == "time")

@@ -193,9 +193,9 @@ final class Player {
   func setPlayWhenReady(_ newValue: Bool) {
     let changed = newValue != playWhenReady
     playWhenReady = newValue
-    if newValue, loopRangePausedAtEnd {
-      loopRangePausedAtEnd = false
-      armLoopBoundary()
+    // Paused at the loop end, nothing is left to play before it: resume from the loop start.
+    if newValue, loopRangePausedAtEnd, let range = loopRange {
+      restartLoopRange(at: range.start)
     }
     retry.playIntentChanged(newValue)
     // A play during an interruption owns the intent: a later pause must not be auto-resumed.
