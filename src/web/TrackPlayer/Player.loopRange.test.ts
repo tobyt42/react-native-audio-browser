@@ -26,8 +26,16 @@ class TestPlayer extends NativeAudioBrowser {
     await this.completeLoad()
   }
 
+  private readonly tracks = new Map<string, Track>()
+
+  /** The fixture Track for `id`: the same object every time, as the cases require. */
   track(id: string): Track {
-    return { id, title: id, src: `https://example.com/${id}.mp3` }
+    let track = this.tracks.get(id)
+    if (!track) {
+      track = { id, title: id, src: `https://example.com/${id}.mp3` }
+      this.tracks.set(id, track)
+    }
+    return track
   }
 
   async completeLoad(): Promise<void> {

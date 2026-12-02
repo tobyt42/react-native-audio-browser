@@ -697,7 +697,7 @@ export class NativeAudioBrowser
    * keeps `activeTrack` ahead of `loading` — the order a consumer that reads
    * `getActiveTrack()` on the loading edge depends on.
    */
-  private transitionTo(track: Track): void {
+  private transitionTo(track: Track, reloadsActiveTrack: boolean): void {
     const element = this.requireElement()
     const lastTrack = this.current
     const lastPosition = element.currentTime
@@ -710,7 +710,11 @@ export class NativeAudioBrowser
     // resets on a track change would have its UI wiped by every retry. The
     // `lastTrack === track` payload was the tell.
     const isTransition = this.current !== track
-    if (isTransition) this.clearLoopRange()
+    // The Loop Range belongs to the Active Track, so every load but a reload of
+    // it clears the range: the same `Track` at another queue entry, or a
+    // `load()` of the Active Track itself, is a new Active Track on Android and
+    // iOS too. Comparing `Track` objects would miss both.
+    if (!reloadsActiveTrack) this.clearLoopRange()
 
     // `current` first, so `getActiveTrack()` already reads the new track inside
     // a handler and so `getNowPlaying()` publishes the new track's metadata. It
@@ -796,7 +800,7 @@ export class NativeAudioBrowser
     this._loadInProgress = true
     this._pendingSeek = undefined
 
-    this.transitionTo(track)
+    this.transitionTo(track, reprepare || this._reloadingEntry)
 
     // Resolve the media URL before loading (async but we don't await)
     const doLoad = async () => {
