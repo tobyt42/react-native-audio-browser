@@ -76,7 +76,10 @@ class PlayerListener(private val player: Player) : MediaPlayer.Listener {
     newPosition: MediaPlayer.PositionInfo,
     reason: Int,
   ) {
-    if (reason == MediaPlayer.DISCONTINUITY_REASON_SEEK) player.armLoopRange()
+    if (reason == MediaPlayer.DISCONTINUITY_REASON_SEEK) {
+      player.onSeek(newPosition.positionMs)
+      player.armLoopRange()
+    }
     player.oldPosition = oldPosition.positionMs
     // A seek opens a new connection without passing through idle, clearing a failed one's error.
     val loop = player.retryLoop
