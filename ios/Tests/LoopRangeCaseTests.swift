@@ -120,7 +120,11 @@ private func loopRangeCases() throws -> [LoopRangeCase] {
   let root = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent()
     .deletingLastPathComponent()
   let data = try Data(contentsOf: root.appendingPathComponent("spec/loop-range-cases.json"))
-  return try JSONDecoder().decode(File.self, from: data).cases.filter {
+  let decoder = JSONDecoder()
+  decoder.nonConformingFloatDecodingStrategy = .convertFromString(
+    positiveInfinity: "Infinity", negativeInfinity: "-Infinity", nan: "NaN",
+  )
+  return try decoder.decode(File.self, from: data).cases.filter {
     $0.platforms == nil || $0.platforms!.contains("ios")
   }
 }
