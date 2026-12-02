@@ -160,10 +160,7 @@ internal constructor(
 
   private var loopRange: LoopRange? = null
   private var loopRangeMessage: PlayerMessage? = null
-  /** The end-of-track sleep timer paused at the loop end: a play from there restarts the loop. */
-  private var loopRangePausedAtEnd = false
-  /** The seek that pins the position at the loop end after that pause has yet to settle. */
-  private var loopEndSeekSettling = false
+  private var loopEndPause: LoopEndPause = LoopEndPause.None
 
   fun getLoopRange(): LoopRange? = loopRange
 
@@ -174,10 +171,10 @@ internal constructor(
     require(range.start >= 0 && range.end >= 0) { "Loop Range positions must not be negative" }
     require(range.start < range.end) { "Loop Range start must be less than end" }
     require(localEngine.isActive) { "Loop Range is not available on a Remote Output" }
-    val track = requireNotNull(currentTrack) { "Loop Range requires an Active Track" }
+    val track = requireNotNull(currentTrack) { LOOP_RANGE_REQUIRES_ACTIVE_TRACK }
     require(track.live != true) { "Loop Range is not available for a live Active Track" }
     loopRange = range
-    loopRangePausedAtEnd = false
+    loopEndPause = LoopEndPause.None
     callbacks?.onLoopRangeChanged(LoopRangeChangedEvent(range))
     armLoopRange()
   }
@@ -185,7 +182,7 @@ internal constructor(
   fun clearLoopRange(): Boolean {
     if (loopRange == null) return false
     loopRange = null
-    loopRangePausedAtEnd = false
+    loopEndPause = LoopEndPause.None
     cancelLoopRangeMessage()
     exoPlayer.pauseAtEndOfMediaItems = false
     callbacks?.onLoopRangeChanged(LoopRangeChangedEvent(null))
@@ -196,32 +193,57 @@ internal constructor(
     get() = loopRangeMessage != null && exoPlayer.pauseAtEndOfMediaItems
 
   /**
-   * The pin seek re-buffers, which would settle READY: the pause the sleep timer made holds as
-   * PAUSED, as it does anywhere else in the track. Consumed once the engine is past buffering.
+   * Whether an engine state change belongs to the pin seek and is dropped. The pin seek re-buffers,
+   * which would settle READY: the pause the sleep timer made holds as PAUSED, as it does anywhere
+   * else in the track.
+   *
+   * Only that seek's BUFFERING and the READY that ends it are dropped, while paused. Any other
+   * state ends the pin seek and reaches listeners: IDLE (a stop, an error), ENDED. So does every
+   * state after another seek ([onSeek]), a track change or a rebuild takes over the engine.
    */
-  internal fun holdsPausedThroughLoopEndSeek(): Boolean {
-    if (!loopEndSeekSettling) return false
+  internal fun consumePinSeekStateChange(): Boolean {
+    if (loopEndPause !is LoopEndPause.PinSeekSettling) return false
     val state = exoPlayer.playbackState
-    if (state != MediaPlayer.STATE_BUFFERING) loopEndSeekSettling = false
+    if (state != MediaPlayer.STATE_BUFFERING) loopEndPause = LoopEndPause.Paused
     return !playWhenReady &&
       (state == MediaPlayer.STATE_BUFFERING || state == MediaPlayer.STATE_READY)
   }
 
-  /** Paused at the loop end by the sleep timer: a play resumes from the loop start. */
-  private fun restartLoopRangeAfterSleep() {
-    if (!loopRangePausedAtEnd) return
-    loopRangePausedAtEnd = false
-    loopEndSeekSettling = false
-    val range = loopRange ?: return
-    if (exoPlayer.currentPosition >= loopRangeEndMs(range)) {
-      exoPlayer.seekTo((range.start * 1000).toLong())
-    }
+  /**
+   * A seek to [positionMs] took the engine. One to anywhere but the pin seek's target is another
+   * seek, and the state changes from here are its own. The pin seek's own discontinuity can arrive
+   * after the pin seek is recorded: the session player reports it a main-thread turn later.
+   */
+  internal fun onSeek(positionMs: Long) {
+    val pause = loopEndPause
+    if (pause is LoopEndPause.PinSeekSettling && positionMs != pause.targetMs) endPinSeek()
   }
 
-  private fun loopRangeEndMs(range: LoopRange): Long {
+  /** The state changes from here are not the pin seek's. */
+  private fun endPinSeek() {
+    if (loopEndPause is LoopEndPause.PinSeekSettling) loopEndPause = LoopEndPause.Paused
+  }
+
+  /** Paused at the loop end by the sleep timer: a play resumes from the loop start. */
+  private fun restartLoopRangeAfterSleep() {
+    if (loopEndPause == LoopEndPause.None) return
+    loopEndPause = LoopEndPause.None
+    val bounds = loopRange?.let(::loopBounds) ?: return
+    if (exoPlayer.currentPosition >= bounds.endMs) exoPlayer.seekTo(bounds.startMs)
+  }
+
+  /**
+   * The range on the engine's clock, its end capped at the track end once the duration is known.
+   */
+  private fun loopBounds(range: LoopRange): LoopBounds {
     val requestedEndMs = (range.end * 1000).toLong()
     val durationMs = exoPlayer.duration
-    return if (durationMs > 0) minOf(requestedEndMs, durationMs) else requestedEndMs
+    val endsAtTrackEnd = durationMs > 0 && requestedEndMs >= durationMs
+    return LoopBounds(
+      startMs = (range.start * 1000).toLong(),
+      endMs = if (endsAtTrackEnd) durationMs else requestedEndMs,
+      endsAtTrackEnd = endsAtTrackEnd,
+    )
   }
 
   /** Before the engine is released: its pending loop-back must not outlive it. */
@@ -234,14 +256,12 @@ internal constructor(
     cancelLoopRangeMessage()
     exoPlayer.pauseAtEndOfMediaItems = false
     val range = loopRange ?: return
-    val requestedEndMs = (range.end * 1000).toLong()
-    val durationMs = exoPlayer.duration
-    val endMs = loopRangeEndMs(range)
-    if ((range.start * 1000).toLong() >= endMs) return
-    if (exoPlayer.currentPosition >= endMs || exoPlayer.currentMediaItem == null) return
+    val bounds = loopBounds(range)
+    if (bounds.startMs >= bounds.endMs) return
+    if (exoPlayer.currentPosition >= bounds.endMs || exoPlayer.currentMediaItem == null) return
     // Hold the item before Media3's native repeat/advance can run. The main-thread position
     // message then either seeks back or consumes the end-of-track sleep timer.
-    exoPlayer.pauseAtEndOfMediaItems = durationMs > 0 && requestedEndMs >= durationMs
+    exoPlayer.pauseAtEndOfMediaItems = bounds.endsAtTrackEnd
     val engine = exoPlayer
     loopRangeMessage =
       exoPlayer
@@ -250,11 +270,10 @@ internal constructor(
           // A delivery the old engine posted just before a rebuild must not seek the new one.
           if (loopRange === range && exoPlayer === engine) {
             if (sleepTimer.onTrackEnd()) {
-              exoPlayer.seekTo(endMs)
-              loopRangePausedAtEnd = true
-              loopEndSeekSettling = true
+              exoPlayer.seekTo(bounds.endMs)
+              loopEndPause = LoopEndPause.PinSeekSettling(targetMs = bounds.endMs)
             } else if (exoPlayer.playWhenReady || isLoopRangeHoldingTrackEnd) {
-              exoPlayer.seekTo((range.start * 1000).toLong())
+              exoPlayer.seekTo(bounds.startMs)
               exoPlayer.playWhenReady = true
               armLoopRange()
             }
@@ -263,7 +282,7 @@ internal constructor(
         .setLooper(Looper.getMainLooper())
         .setPosition(
           exoPlayer.currentMediaItemIndex,
-          if (durationMs > 0 && requestedEndMs >= durationMs) C.TIME_END_OF_SOURCE else endMs,
+          if (bounds.endsAtTrackEnd) C.TIME_END_OF_SOURCE else bounds.endMs,
         )
         .setDeleteAfterDelivery(true)
         .send()
@@ -750,6 +769,7 @@ internal constructor(
     if (!isInitialSetup) {
       forwardingPlayer.removeListener(playerListener)
       cancelLoopRangeMessage()
+      endPinSeek()
       exoPlayer.release()
       Timber.Forest.d("Player cleanup completed")
     }
@@ -1727,3 +1747,23 @@ internal constructor(
     var lastQueueVersion = 0
   }
 }
+
+/** A [LoopRange] on the engine's clock. */
+private class LoopBounds(val startMs: Long, val endMs: Long, val endsAtTrackEnd: Boolean)
+
+/** Where the end-of-track sleep timer left a Loop Range. */
+private sealed interface LoopEndPause {
+  data object None : LoopEndPause
+
+  /** Paused at the loop end: a play restarts the loop. */
+  data object Paused : LoopEndPause
+
+  /**
+   * Paused at the loop end, and the seek to [targetMs] that pins the position there (the pin seek)
+   * has yet to settle.
+   */
+  data class PinSeekSettling(val targetMs: Long) : LoopEndPause
+}
+
+/** Thrown where a Loop Range is set with no Active Track, by [Player] and by the bridge. */
+internal const val LOOP_RANGE_REQUIRES_ACTIVE_TRACK = "Loop Range requires an Active Track"

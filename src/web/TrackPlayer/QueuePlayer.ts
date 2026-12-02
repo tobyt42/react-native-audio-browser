@@ -16,13 +16,6 @@ import { State } from './State'
 export class QueuePlayer extends Player {
   protected queue = new QueueManager()
 
-  /**
-   * Whether the `load()` in progress reloads the current queue entry rather
-   * than changing the Active Track: set by {@link goToIndex} for the duration
-   * of that call when it reloads a stopped entry.
-   */
-  protected _reloadingEntry = false
-
   protected applyState(state: PlaybackState) {
     // A natural queue end exhausts the play intent — nothing is left to play.
     // Keeping it set would arm load()'s auto-play with phantom intent.
@@ -110,12 +103,7 @@ export class QueuePlayer extends Player {
       // The element is unloaded while stopped — a bare seek does nothing. The
       // queue entry is unchanged, so this reloads the Active Track rather than
       // changing it.
-      this._reloadingEntry = true
-      try {
-        this.load(track, onLoaded)
-      } finally {
-        this._reloadingEntry = false
-      }
+      this.load(track, onLoaded, { reloadsActiveTrack: true })
     } else {
       // Replay the same track - seek to start (or initialPosition if specified)
       this.seekTo(initialPosition ?? 0)

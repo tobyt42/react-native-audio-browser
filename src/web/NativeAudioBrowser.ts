@@ -52,6 +52,7 @@ import type {
   TransformableRequestConfig
 } from '../types'
 import type { NativeBrowserConfiguration } from '../types/browser-native'
+import type { LoadOptions } from './TrackPlayer/Player'
 import { getTrackIdentity } from '../utils/getTrackIdentity'
 import { BrowserManager } from './browser/BrowserManager'
 import { classifyTrackNavigation } from './browser/classifyTrackNavigation'
@@ -705,17 +706,16 @@ export class NativeAudioBrowser
     const lastIndex = this.queue.lastIndex
     const currentIndex = this.queue.currentIndex
 
-    // A re-prepare of the item already current is not a transition, and must
-    // not be announced as one: ExoPlayer's `prepare()` does not re-fire
+    // One rule: every load but a reload of the current queue entry is a new
+    // Active Track. That clears the Loop Range, which belongs to the Active
+    // Track, and is announced. The same `Track` at another queue entry, or a
+    // `load()` of the Active Track itself, is a new Active Track, as on iOS;
+    // comparing `Track` objects would miss both. A reload (a retry, a play
+    // after a stop) is not announced: ExoPlayer's `prepare()` does not re-fire
     // `onMediaItemTransition` for an unchanged media item, so a consumer that
-    // resets on a track change would have its UI wiped by every retry. The
-    // `lastTrack === track` payload was the tell.
-    const isTransition = this.current !== track
-    // The Loop Range belongs to the Active Track, so every load but a reload of
-    // it clears the range: the same `Track` at another queue entry, or a
-    // `load()` of the Active Track itself, is a new Active Track on Android and
-    // iOS too. Comparing `Track` objects would miss both.
-    if (!reloadsActiveTrack) this.clearLoopRange()
+    // resets on a track change would have its UI wiped by every retry.
+    const isNewActiveTrack = !reloadsActiveTrack
+    if (isNewActiveTrack) this.clearLoopRange()
 
     // `current` first, so `getActiveTrack()` already reads the new track inside
     // a handler and so `getNowPlaying()` publishes the new track's metadata. It
@@ -726,7 +726,7 @@ export class NativeAudioBrowser
 
     // Separately guarded: a throwing consumer handler must not skip the
     // publish, and neither may fail the load.
-    if (isTransition) {
+    if (isNewActiveTrack) {
       // As Android's onMediaItemTransition does: a new item is a clean slate,
       // a retry of the same one keeps what the consumer set.
       this.nowPlayingManager.clearNowPlayingOverride()
@@ -774,7 +774,11 @@ export class NativeAudioBrowser
     this.dispatch({ type: 'trackLoading' })
   }
 
-  load(track: Track, callback?: (track: Track) => void): void {
+  load(
+    track: Track,
+    callback?: (track: Track) => void,
+    options?: Pick<LoadOptions, 'reloadsActiveTrack'>
+  ): void {
     // Before the queue is touched, so a load before `setupPlayer()` throws
     // rather than half-applying.
     this.requireElement()
@@ -801,7 +805,7 @@ export class NativeAudioBrowser
     this._loadInProgress = true
     this._pendingSeek = undefined
 
-    this.transitionTo(track, reprepare || this._reloadingEntry)
+    this.transitionTo(track, reprepare || options?.reloadsActiveTrack === true)
 
     // Resolve the media URL before loading (async but we don't await)
     const doLoad = async () => {

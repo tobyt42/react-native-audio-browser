@@ -1,5 +1,6 @@
 package com.audiobrowser
 
+import com.audiobrowser.player.LOOP_RANGE_REQUIRES_ACTIVE_TRACK
 import com.audiobrowser.player.Player
 import com.margelo.nitro.audiobrowser.LoopRange
 
@@ -8,5 +9,5 @@ import com.margelo.nitro.audiobrowser.LoopRange
  * so it throws as iOS does, rather than dropping the call as other commands do.
  */
 internal fun setLoopRangeOn(player: Player?, range: LoopRange) {
-  requireNotNull(player) { "Loop Range requires an Active Track" }.setLoopRange(range)
+  requireNotNull(player) { LOOP_RANGE_REQUIRES_ACTIVE_TRACK }.setLoopRange(range)
 }

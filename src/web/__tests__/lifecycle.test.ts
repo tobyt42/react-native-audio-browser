@@ -231,6 +231,59 @@ describe('parity — what native emits for the same flow', () => {
   })
 
   /**
+   * A new Active Track is one rule: every load but a reload of the current
+   * queue entry, so the event fires exactly where the Loop Range clears.
+   * Android fires `onMediaItemTransition` for a skip to another entry whatever
+   * Track it holds, and iOS's `handleCurrentTrackChanged` announces both
+   * flows below. Android announces no `load()` of the Active Track: ExoPlayer
+   * updates an item with the same URL in place, without a transition.
+   */
+  it('announces a skip between queue entries holding the same Track', async () => {
+    h.browser.add([trackA, trackA])
+    await h.completeLoad()
+    h.browser.setLoopRange({ start: 1, end: 2 })
+    h.clear()
+
+    h.browser.skip(1)
+    await h.flush()
+
+    expect(h.recorded.filter((label) => label === 'activeTrack')).toEqual([
+      'activeTrack'
+    ])
+    expect(h.browser.getLoopRange()).toBeUndefined()
+  })
+
+  it('announces a load of the Active Track as a new Active Track', async () => {
+    h.browser.load(trackA)
+    await h.completeLoad()
+    h.browser.setLoopRange({ start: 1, end: 2 })
+    h.clear()
+
+    h.browser.load(trackA)
+    await h.flush()
+
+    expect(h.recorded.filter((label) => label === 'activeTrack')).toEqual([
+      'activeTrack'
+    ])
+    expect(h.browser.getLoopRange()).toBeUndefined()
+  })
+
+  it('does not announce reloading a stopped queue entry', async () => {
+    h.browser.setQueue([trackA, trackB], 0)
+    await h.completeLoad()
+    h.browser.setLoopRange({ start: 1, end: 2 })
+    h.browser.stop()
+    await h.flush()
+    h.clear()
+
+    h.browser.skip(0)
+    await h.flush()
+
+    expect(h.recorded).not.toContain('activeTrack')
+    expect(h.browser.getLoopRange()).toEqual({ start: 1, end: 2 })
+  })
+
+  /**
    * Android always passes through STATE_BUFFERING after prepare. Shaka only
    * fires its own `buffering` event when a load actually stalls, so a load
    * served from cache used to skip the state entirely. `Player`'s `loading`
