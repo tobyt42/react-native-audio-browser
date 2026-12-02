@@ -1,7 +1,6 @@
 /** @vitest-environment happy-dom */
 
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import type { LoopRange } from '../../features/loopRange'
 import type { RepeatMode } from '../../features/queue/repeatMode'
 import type { Track } from '../../types'
 import cases from '../../../spec/loop-range-cases.json'
@@ -26,8 +25,16 @@ class TestPlayer extends NativeAudioBrowser {
     await this.completeLoad()
   }
 
+  private readonly tracks = new Map<string, Track>()
+
+  /** The fixture Track for `id`: the same object every time, as the cases require. */
   track(id: string): Track {
-    return { id, title: id, src: `https://example.com/${id}.mp3` }
+    let track = this.tracks.get(id)
+    if (!track) {
+      track = { id, title: id, src: `https://example.com/${id}.mp3` }
+      this.tracks.set(id, track)
+    }
+    return track
   }
 
   async completeLoad(): Promise<void> {
@@ -190,7 +197,7 @@ describe('Loop Range shared conformance', () => {
       for (const step of scenario.steps) {
         const action = step as {
           action: string
-          range?: LoopRange
+          range?: { start: number | string; end: number | string }
           position?: number
           offset?: number
           seconds?: number
@@ -247,7 +254,10 @@ describe('Loop Range shared conformance', () => {
               player.setActiveTrackFavorited(true)
               break
             case 'set':
-              player.setLoopRange(action.range!)
+              player.setLoopRange({
+                start: Number(action.range!.start),
+                end: Number(action.range!.end)
+              })
               break
             case 'clear':
               cleared = player.clearLoopRange()
