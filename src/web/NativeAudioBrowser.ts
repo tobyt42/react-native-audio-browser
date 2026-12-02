@@ -88,6 +88,7 @@ export class NativeAudioBrowser
     this.clearUpdateEventInterval()
     this.setPlaybackIntervalEnabled(false)
     this.remoteCommands.dispose()
+    this.closeChannelRouter()
     // Remove window event listeners to prevent memory leaks
     if (typeof window !== 'undefined' && this.onlineHandler) {
       window.removeEventListener('online', this.onlineHandler)
