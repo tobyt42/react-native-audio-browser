@@ -25,9 +25,12 @@ internal class ChosenChannelMode(private val emit: (ChannelMode) -> Unit) {
 
   /**
    * Gives a newly connected [player] the chosen mode. Call it before the Player has the module's
-   * callbacks: the app already heard this mode.
+   * callbacks: the app already heard this mode. When the app chose none, as after a JS reload, the
+   * Player keeps its own mode, and the app hears it if it differs from what [get] reported so far.
    */
   fun handTo(player: Player) {
+    val reported = get(null)
     chosen?.let { player.channelMode = it }
+    if (player.channelMode != reported) emit(player.channelMode)
   }
 }
