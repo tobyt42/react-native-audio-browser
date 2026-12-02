@@ -88,9 +88,12 @@ jobs:
 
       # The release notes name the Upstream Base, the newest upstream v* tag
       # reachable from the release commit. The fork does not carry upstream's
-      # tags, so fetch them.
+      # tags, so fetch them, into refs/upstream-tags/ rather than refs/tags/:
+      # semantic-release pushes with `git push --tags`, which would send every
+      # upstream tag to the fork, and GitHub refuses those that change a
+      # workflow file, failing the release.
       - name: Fetch upstream's tags
-        run: git fetch --no-tags https://github.com/radio-garden/react-native-audio-browser.git 'refs/tags/v*:refs/tags/v*'
+        run: git fetch --no-tags https://github.com/radio-garden/react-native-audio-browser.git 'refs/tags/v*:refs/upstream-tags/v*'
 
       - name: Enable Corepack
         run: corepack enable
