@@ -186,8 +186,7 @@ internal constructor(
     if (loopRange == null) return false
     loopRange = null
     loopRangePausedAtEnd = false
-    loopRangeMessage?.cancel()
-    loopRangeMessage = null
+    cancelLoopRangeMessage()
     exoPlayer.pauseAtEndOfMediaItems = false
     callbacks?.onLoopRangeChanged(LoopRangeChangedEvent(null))
     return true
@@ -225,9 +224,14 @@ internal constructor(
     return if (durationMs > 0) minOf(requestedEndMs, durationMs) else requestedEndMs
   }
 
-  internal fun armLoopRange() {
+  /** Before the engine is released: its pending loop-back must not outlive it. */
+  private fun cancelLoopRangeMessage() {
     loopRangeMessage?.cancel()
     loopRangeMessage = null
+  }
+
+  internal fun armLoopRange() {
+    cancelLoopRangeMessage()
     exoPlayer.pauseAtEndOfMediaItems = false
     val range = loopRange ?: return
     val requestedEndMs = (range.end * 1000).toLong()
@@ -238,11 +242,13 @@ internal constructor(
     // Hold the item before Media3's native repeat/advance can run. The main-thread position
     // message then either seeks back or consumes the end-of-track sleep timer.
     exoPlayer.pauseAtEndOfMediaItems = durationMs > 0 && requestedEndMs >= durationMs
+    val engine = exoPlayer
     loopRangeMessage =
       exoPlayer
         .createMessage { _, _ ->
           // Delivery is on main: this seek stays native and does not depend on progress events.
-          if (loopRange === range) {
+          // A delivery the old engine posted just before a rebuild must not seek the new one.
+          if (loopRange === range && exoPlayer === engine) {
             if (sleepTimer.onTrackEnd()) {
               exoPlayer.seekTo(endMs)
               loopRangePausedAtEnd = true
@@ -743,6 +749,7 @@ internal constructor(
 
     if (!isInitialSetup) {
       forwardingPlayer.removeListener(playerListener)
+      cancelLoopRangeMessage()
       exoPlayer.release()
       Timber.Forest.d("Player cleanup completed")
     }
@@ -1358,6 +1365,7 @@ internal constructor(
     automaticBufferManager?.detach()
     automaticBufferManager = null
     remoteOutputs.release()
+    cancelLoopRangeMessage()
     exoPlayer.release()
     cache?.release()
     cache = null
