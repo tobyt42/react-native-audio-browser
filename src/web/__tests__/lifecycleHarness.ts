@@ -139,12 +139,14 @@ export class LifecycleHarness {
   private shaka!: FakeShakaPlayer
   private elementPlaying = false
 
-  async setup(): Promise<void> {
+  async setup(
+    options: Parameters<NativeAudioBrowser['setupPlayer']>[0] = {}
+  ): Promise<void> {
     // `setupPlayer` attaches the Shaka instance to `window` under __DEV__,
     // which the bundler defines and the test environment does not.
     ;(globalThis as unknown as { __DEV__: boolean }).__DEV__ = false
 
-    await this.browser.setupPlayer({})
+    await this.browser.setupPlayer(options)
 
     const browser = this.browser as unknown as {
       element: HTMLMediaElement

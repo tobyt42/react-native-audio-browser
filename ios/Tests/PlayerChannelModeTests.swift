@@ -118,4 +118,22 @@ struct PlayerChannelModeTests {
     #expect(engine.resolveAndLoadCalls == [a.src, b.src, b.src])
     #expect(engine.loadChannelModes == [.left, .left, .right])
   }
+
+  /// The bridge's destroy clears the Player before it releases the engine. The tap rides the item,
+  /// so dropping the item leaves no tap attached; the next load builds a fresh one.
+  @Test @MainActor
+  func clearingAsDestroyDoesLeavesNoItemAndSoNoTap() throws {
+    let engine = MockPlayerEngine()
+    let (player, _) = makeSubject(engine: engine)
+    player.channelMode = .left
+    try player.setQueue([a])
+    engine.hasItem = true
+
+    player.clear()
+
+    #expect(!engine.hasItem)
+    try player.setQueue([b])
+    #expect(engine.resolveAndLoadCalls == [a.src, b.src])
+    #expect(engine.loadChannelModes == [.left, .left])
+  }
 }

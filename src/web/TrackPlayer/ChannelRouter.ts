@@ -2,26 +2,34 @@ import type { ChannelMode } from '../../features'
 
 /**
  * Applies the Channel Mode on web by routing the audio element through a Web
- * Audio graph:
+ * Audio graph. `'stereo'` plays the source unchanged, every channel of it:
+ *
+ *   element → source → destination
+ *
+ * `'left'` and `'right'` play one channel centred:
  *
  *   element → source → first two → up-mix → splitter(2) → merger(2) → destination
  *
- * Only the splitter→merger edges change with the mode. Created once per
- * element, because a browser allows one `MediaElementAudioSourceNode` per
- * element and the element has no direct output once it exists.
+ * Created once per element, because a browser allows one
+ * `MediaElementAudioSourceNode` per element and the element has no direct
+ * output once it exists. Each mode change rewires the source's, the
+ * splitter's and the merger's outputs, so no stage of the other route stays
+ * connected.
  *
  * The two gain nodes before the splitter shape the source into the
  * splitter's two channels, using the Web Audio channel mixing rules:
  *
  * - "first two" (`clamped-max`, 2, `discrete`) keeps a mono or stereo source
  *   as it is and drops every channel past the first two of a wider one, so a
- *   5.1 source gives its front left and right, not a speaker down-mix.
+ *   5.1 source gives its front left or right, not a speaker down-mix.
  * - "up-mix" (`explicit`, 2, `speakers`) copies a mono source to both
  *   channels, so a mono source plays the same in every mode, and leaves two
  *   channels as they are.
  */
 export class ChannelRouter {
   private readonly context: AudioContext
+  private readonly source: MediaElementAudioSourceNode
+  private readonly firstTwo: GainNode
   private readonly splitter: ChannelSplitterNode
   private readonly merger: ChannelMergerNode
 
@@ -39,21 +47,28 @@ export class ChannelRouter {
     this.splitter = context.createChannelSplitter(2)
     this.merger = context.createChannelMerger(2)
 
-    source.connect(firstTwo)
     firstTwo.connect(upmix)
     upmix.connect(this.splitter)
-    this.merger.connect(context.destination)
     this.context = context
+    this.source = source
+    this.firstTwo = firstTwo
     this.setMode(mode)
   }
 
-  /** Rewires the splitter at once; the next render quantum hears it. */
+  /** Rewires the graph at once; the next render quantum hears it. */
   setMode(mode: ChannelMode): void {
-    const [toLeft, toRight] =
-      mode === 'left' ? [0, 0] : mode === 'right' ? [1, 1] : [0, 1]
+    this.source.disconnect()
     this.splitter.disconnect()
-    this.splitter.connect(this.merger, toLeft, 0)
-    this.splitter.connect(this.merger, toRight, 1)
+    this.merger.disconnect()
+    if (mode === 'stereo') {
+      this.source.connect(this.context.destination)
+      return
+    }
+    const channel = mode === 'left' ? 0 : 1
+    this.source.connect(this.firstTwo)
+    this.splitter.connect(this.merger, channel, 0)
+    this.splitter.connect(this.merger, channel, 1)
+    this.merger.connect(this.context.destination)
   }
 
   /**
@@ -65,5 +80,14 @@ export class ChannelRouter {
   resume(): void {
     if (this.context.state === 'running') return
     this.context.resume().catch(() => {})
+  }
+
+  /**
+   * Releases the context's audio hardware. Final: a browser caps how many
+   * contexts a page may hold, so a disposed player must not keep its own.
+   */
+  close(): void {
+    if (this.context.state === 'closed') return
+    this.context.close().catch(() => {})
   }
 }
