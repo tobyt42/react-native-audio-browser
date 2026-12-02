@@ -1,0 +1,117 @@
+@testable import AudioBrowserTestable
+import AVFoundation
+import Testing
+
+/// What a listener hears through the audio mix an item gets: a real multichannel file rendered by
+/// AVFoundation through the Channel Mode tap.
+@Suite("ChannelModeTap - audio mix")
+struct ChannelModeTapAudioMixTests {
+  /// Each channel of the quad source holds its own constant level.
+  private let levels: [Float] = [0.1, 0.2, 0.3, 0.4]
+
+  @Test
+  func stereoPassesEveryChannelOfAMultichannelSource() async throws {
+    #expect(try await render(.stereo) == levels)
+  }
+
+  @Test
+  func leftPlaysTheSourcesRealFirstChannel() async throws {
+    #expect(try await render(.left) == [0.1, 0.1, 0, 0])
+  }
+
+  @Test
+  func rightPlaysTheSourcesRealSecondChannel() async throws {
+    #expect(try await render(.right) == [0.2, 0.2, 0, 0])
+  }
+
+  @Test
+  func eachMixGetsAFreshTap() async throws {
+    let (_, track) = try await quadTrack()
+    let modeSwitch = ChannelModeSwitch()
+
+    let first = try #require(ChannelModeTap.audioMix(for: track, modeSwitch: modeSwitch))
+    let second = try #require(ChannelModeTap.audioMix(for: track, modeSwitch: modeSwitch))
+
+    let firstTap = try #require(first.inputParameters.first?.audioTapProcessor)
+    let secondTap = try #require(second.inputParameters.first?.audioTapProcessor)
+    #expect(firstTap !== secondTap)
+  }
+
+  // MARK: - Support
+
+  /// Renders the quad source through a mix playing `mode`, returning each output channel's level
+  /// at the first frame.
+  private func render(_ mode: ChannelMode) async throws -> [Float] {
+    let (asset, track) = try await quadTrack()
+    let modeSwitch = ChannelModeSwitch()
+    modeSwitch.mode = mode
+    let mix = try #require(ChannelModeTap.audioMix(for: track, modeSwitch: modeSwitch))
+
+    let reader = try AVAssetReader(asset: asset)
+    let output = AVAssetReaderAudioMixOutput(audioTracks: [track], audioSettings: Self.readerSettings)
+    output.audioMix = mix
+    reader.add(output)
+    #expect(reader.startReading())
+
+    let sample = try #require(output.copyNextSampleBuffer())
+    var blockBuffer: CMBlockBuffer?
+    var sizeNeeded = 0
+    CMSampleBufferGetAudioBufferListWithRetainedBlockBuffer(
+      sample, bufferListSizeNeededOut: &sizeNeeded, bufferListOut: nil, bufferListSize: 0,
+      blockBufferAllocator: nil, blockBufferMemoryAllocator: nil, flags: 0, blockBufferOut: nil,
+    )
+    let list = UnsafeMutableRawPointer.allocate(byteCount: sizeNeeded, alignment: 16)
+      .assumingMemoryBound(to: AudioBufferList.self)
+    defer { list.deallocate() }
+    let status = CMSampleBufferGetAudioBufferListWithRetainedBlockBuffer(
+      sample, bufferListSizeNeededOut: nil, bufferListOut: list, bufferListSize: sizeNeeded,
+      blockBufferAllocator: nil, blockBufferMemoryAllocator: nil,
+      flags: kCMSampleBufferFlag_AudioBufferList_Assure16ByteAlignment, blockBufferOut: &blockBuffer,
+    )
+    try #require(status == noErr)
+    reader.cancelReading()
+    return UnsafeMutableAudioBufferListPointer(list).map { buffer in
+      buffer.mData!.assumingMemoryBound(to: Float.self)[0]
+    }
+  }
+
+  private static let quadLayout = AVAudioChannelLayout(layoutTag: kAudioChannelLayoutTag_Quadraphonic)!
+
+  private static var readerSettings: [String: Any] {
+    [
+      AVFormatIDKey: kAudioFormatLinearPCM,
+      AVSampleRateKey: 44100,
+      AVNumberOfChannelsKey: 4,
+      AVLinearPCMBitDepthKey: 32,
+      AVLinearPCMIsFloatKey: true,
+      AVLinearPCMIsNonInterleaved: true,
+      AVLinearPCMIsBigEndianKey: false,
+      AVChannelLayoutKey: Data(
+        bytes: quadLayout.layout, count: MemoryLayout<AudioChannelLayout>.size,
+      ),
+    ]
+  }
+
+  /// A one-second quad CAF file whose channels hold `levels`, and its audio track. The asset is
+  /// returned too: a track holds its asset weakly.
+  private func quadTrack() async throws -> (AVURLAsset, AVAssetTrack) {
+    let format = AVAudioFormat(standardFormatWithSampleRate: 44100, channelLayout: Self.quadLayout)
+    let url = FileManager.default.temporaryDirectory
+      .appendingPathComponent("channel-mode-quad-\(UUID().uuidString).caf")
+    let frames: AVAudioFrameCount = 44100
+    let buffer = try #require(AVAudioPCMBuffer(pcmFormat: format, frameCapacity: frames))
+    buffer.frameLength = frames
+    let channels = try #require(buffer.floatChannelData)
+    for (channel, level) in levels.enumerated() {
+      channels[channel].update(repeating: level, count: Int(frames))
+    }
+    do {
+      let file = try AVAudioFile(
+        forWriting: url, settings: format.settings, commonFormat: .pcmFormatFloat32, interleaved: false,
+      )
+      try file.write(from: buffer)
+    }
+    let asset = AVURLAsset(url: url)
+    return try (asset, #require(try await asset.loadTracks(withMediaType: .audio).first))
+  }
+}
