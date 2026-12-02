@@ -26,7 +26,7 @@ import org.robolectric.annotation.Config
 import org.robolectric.shadows.ShadowSystemClock
 
 /**
- * A Loop Range across an engine rebuild: the old engine's loop-back never seeks the new engine, and
+ * A Loop Range across an engine rebuild or destroy: a released engine's loop-back never seeks, and
  * the range loops on the new one.
  *
  * Audio is disabled, so no renderer drives the engine: it wakes about once a second and a position
@@ -57,6 +57,25 @@ class LoopRangeEngineLifecycleTest {
     assertTrue(
       "carried at ${carried}ms, then sought to ${player.exoPlayer.currentPosition}ms",
       player.exoPlayer.currentPosition >= carried,
+    )
+  }
+
+  @Test
+  fun `a loop-back due as the engine is destroyed does not seek it`() {
+    // To the track end, so the loop-back seeks whatever the play intent: destroy() drops it.
+    playFrom(28_500, LoopRange(1.0, 30.0))
+    val engine = player.exoPlayer
+
+    // The engine reaches the track end and posts its loop-back to main...
+    runEngineOnly(seconds = 2.5)
+    // ...and the player is destroyed before main runs it.
+    player.destroy()
+    val stopped = engine.currentPosition
+    shadowOf(Looper.getMainLooper()).idle()
+
+    assertTrue(
+      "stopped at ${stopped}ms, then sought to ${engine.currentPosition}ms",
+      engine.currentPosition >= stopped,
     )
   }
 
