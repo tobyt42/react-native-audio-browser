@@ -139,6 +139,7 @@ ios/
 │   │                                 #   PlaybackPersistence, two PlaybackTimers
 │   │                                 # Seeks, reloads, recovery, end of item, resume
 │   ├── PlayerEngine.swift            # @MainActor protocol + EngineEvent: the seam to the media stack
+│   ├── PlaybackBoundaryTime.swift    # Boundary observer CMTime, nil unless numeric (tested)
 │   ├── PlayerCallbacks.swift         # @MainActor protocol: Player → JS callbacks (Nitro types)
 │   ├── PlaybackStateMachine.swift    # Pure transition table nextPlaybackState(from:on:)
 │   ├── PlaybackPersistence.swift     # @MainActor cold-start resume state: snapshot, save, periodic save
