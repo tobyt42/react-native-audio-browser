@@ -171,7 +171,7 @@ internal constructor(
     require(range.start >= 0 && range.end >= 0) { "Loop Range positions must not be negative" }
     require(range.start < range.end) { "Loop Range start must be less than end" }
     require(localEngine.isActive) { "Loop Range is not available on a Remote Output" }
-    val track = requireNotNull(currentTrack) { "Loop Range requires an Active Track" }
+    val track = requireNotNull(currentTrack) { LOOP_RANGE_REQUIRES_ACTIVE_TRACK }
     require(track.live != true) { "Loop Range is not available for a live Active Track" }
     loopRange = range
     loopEndPause = LoopEndPause.NONE
@@ -1742,3 +1742,6 @@ private enum class LoopEndPause {
   /** Paused at the loop end: a play restarts the loop. */
   PAUSED,
 }
+
+/** Thrown where a Loop Range is set with no Active Track, by [Player] and by the bridge. */
+internal const val LOOP_RANGE_REQUIRES_ACTIVE_TRACK = "Loop Range requires an Active Track"
