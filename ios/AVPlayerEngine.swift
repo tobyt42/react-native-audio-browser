@@ -243,9 +243,9 @@ final class AVPlayerEngine: PlayerEngine {
       self.playbackBoundaryObserver = nil
     }
     playbackBoundaryIdentifier = identifier
-    guard let seconds else { return }
+    guard let seconds, let time = playbackBoundaryTime(seconds: seconds) else { return }
     playbackBoundaryObserver = avPlayer.addBoundaryTimeObserver(
-      forTimes: [NSValue(time: CMTime(seconds: seconds, preferredTimescale: 1000))], queue: .main,
+      forTimes: [NSValue(time: time)], queue: .main,
     ) { [weak self] in
       Task { @MainActor in
         guard let self, self.playbackBoundaryIdentifier == identifier else { return }

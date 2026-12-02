@@ -38,6 +38,7 @@ let package = Package(
         "Player/PlayerStatusTypes.swift",
         "Player/AirPlayStallJudgement.swift",
         "Player/PlayerEngine.swift",
+        "Player/PlaybackBoundaryTime.swift",
         "Player/PlayerCallbacks.swift",
         "Player/Player.swift",
         "Player/SleepTimerManager.swift",
