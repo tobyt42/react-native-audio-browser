@@ -239,7 +239,7 @@ struct LoopRangeCaseTests {
         let context = Comment(rawValue: testCase.name)
         if let mode = expected.repeatMode { #expect(player.repeatMode == RepeatMode(fromString: mode), context) }
         if let intent = expected.playWhenReady { #expect(player.playWhenReady == intent, context) }
-        if let state = expected.state { #expect("\(player.state)" == state, context) }
+        if let state = expected.state { #expect(state == "\(player.state)", context) }
         if let count = expected.sleepChanges { #expect(callbacks.sleepTimerChanges.count == count, context) }
         if expected.checksSleepTimer {
           if expected.sleepTimer == "end" { #expect(player.sleepTimerManager.willSleepWhenCurrentItemReachesEnd, context) }
