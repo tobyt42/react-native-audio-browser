@@ -191,13 +191,19 @@ export class Player {
     // graph only hears a cross-origin source the element fetched with CORS.
     if (audioProcessing) element.crossOrigin = 'anonymous'
     document.body.appendChild(element)
-    this.element = element
-    if (audioProcessing) {
-      this.channelRouter = new ChannelRouter(element, this._channelMode)
-    }
-
     const player = new shaka.Player()
-    await player.attach(element)
+    try {
+      if (audioProcessing) {
+        this.channelRouter = new ChannelRouter(element, this._channelMode)
+      }
+      await player.attach(element)
+    } catch (error) {
+      this.closeChannelRouter()
+      element.remove()
+      await player.destroy().catch(() => {})
+      throw error
+    }
+    this.element = element
     this.player = player
 
     // Apply the media config's headers to Shaka's requests, as native does to

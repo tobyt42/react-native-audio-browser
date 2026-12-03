@@ -24,7 +24,8 @@ silent. `'stereo'` plays it unchanged.
 
 ## Opt in at setup
 
-Enable processing explicitly on every platform:
+Enable processing explicitly on every platform with
+[`setupPlayer`](/api/features/player/#setupplayer):
 
 ```ts
 await setupPlayer({ audioProcessing: true })
