@@ -44,6 +44,11 @@ internal class ChannelModeAudioProcessor : BaseAudioProcessor(), ChannelMixer {
     val output = replaceOutputBuffer(inputBuffer.remaining())
     // Read once per buffer: the Player writes it on main while this runs on the playback thread.
     val mode = mode
+    if (mode == ChannelMode.STEREO) {
+      output.put(inputBuffer)
+      output.flip()
+      return
+    }
     while (inputBuffer.remaining() >= frameSize) {
       val left = inputBuffer.short
       val right = inputBuffer.short
@@ -54,8 +59,8 @@ internal class ChannelModeAudioProcessor : BaseAudioProcessor(), ChannelMixer {
         ChannelMode.STEREO -> output.putShort(left).putShort(right)
       }
       repeat(further) {
-        val sample = inputBuffer.short
-        output.putShort(if (mode == ChannelMode.STEREO) sample else 0)
+        inputBuffer.short
+        output.putShort(0)
       }
     }
     output.flip()

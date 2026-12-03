@@ -7,11 +7,11 @@ import org.junit.Assert.assertNull
 import org.junit.Test
 
 class PlayerSetupOptionsTest {
-  private fun setup(remoteOutputs: RemoteOutputsOptions?) =
+  private fun setup(remoteOutputs: RemoteOutputsOptions? = null, audioProcessing: Boolean? = null) =
     NativeSetupPlayerOptions(
       android = null,
       ios = null,
-      web = null,
+      audioProcessing = audioProcessing,
       options = null,
       autoUpdateNowPlayingMetadata = null,
       nowPlayingMetadataFormatter = null,
@@ -21,6 +21,17 @@ class PlayerSetupOptionsTest {
       keepSessionAliveOnError = null,
       remoteOutputs = remoteOutputs,
     )
+
+  @Test
+  fun `each setup applies audio processing with an omitted default of false`() {
+    val options = PlayerSetupOptions()
+    assertEquals(false, options.audioProcessing)
+    for (value in listOf(true, false, true, null)) {
+      options.update(setup(audioProcessing = value))
+      assertEquals(value == true, options.audioProcessing)
+      assertEquals(value == true, options.engineOptions().audioProcessing)
+    }
+  }
 
   @Test
   fun `a setup that leaves remote outputs out turns them off`() {

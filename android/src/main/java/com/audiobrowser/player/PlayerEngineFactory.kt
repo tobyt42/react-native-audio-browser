@@ -72,19 +72,21 @@ internal fun buildPlayerEngine(
   context: Context,
   options: PlayerSetupOptions,
   cache: SimpleCache?,
-  channelMixer: ChannelMixer,
+  channelMixer: ChannelMixer?,
   onLoadFailure: (exception: IOException, inPlace: Boolean) -> Unit,
   isCurrent: (MediaItem) -> Boolean,
   resolveMediaConfig: (url: String, track: Track) -> MediaRequestConfig?,
 ): PlayerEngine {
   val renderer =
-    object : DefaultRenderersFactory(context) {
-      override fun buildAudioSink(
-        context: Context,
-        enableFloatOutput: Boolean,
-        enableAudioOutputPlaybackParams: Boolean,
-      ): AudioSink = channelModeAudioSink(context, channelMixer, enableAudioOutputPlaybackParams)
-    }
+    if (channelMixer == null) DefaultRenderersFactory(context)
+    else
+      object : DefaultRenderersFactory(context) {
+        override fun buildAudioSink(
+          context: Context,
+          enableFloatOutput: Boolean,
+          enableAudioOutputPlaybackParams: Boolean,
+        ): AudioSink = channelModeAudioSink(context, channelMixer, enableAudioOutputPlaybackParams)
+      }
   renderer.setExtensionRendererMode(DefaultRenderersFactory.EXTENSION_RENDERER_MODE_PREFER)
 
   val bandwidthMeter = DefaultBandwidthMeter.Builder(context).build()

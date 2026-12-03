@@ -374,14 +374,17 @@ trust anchors, so they cannot weaken trust.
 ### Engine / Buffer / Retry
 
 - **PlayerEngineFactory.kt**: `buildPlayerEngine(...)` pure-constructs one engine generation —
-  `DynamicLoadControl`, `MediaFactory`, and the configured `ExoPlayer`, whose audio sink carries the
-  Player's channel mixer at the head of the default processor chain (`channelModeAudioSink`, float
-  output off, so every linear PCM reaches the mixer as 16-bit) — returned as a `PlayerEngine`.
-  `offloadPreferences` is the one rule for offload against the Channel Mode.
+  `DynamicLoadControl`, `MediaFactory`, and the configured `ExoPlayer`, returned as a `PlayerEngine`.
+  The default renderer and sink are used unless setup opts into `audioProcessing`. With opt-in,
+  `channelModeAudioSink` carries the Player's mixer at the head of the processor chain (float
+  output off, so every linear PCM reaches the mixer as 16-bit). Disabled selections leave offload
+  unchanged. Enabled non-stereo selections disable offload; stereo restores setup's preference.
+  Those preference changes can reselect tracks and interrupt audio.
 - **ChannelModeAudioProcessor.kt**: The Channel Mode's mixer (`ChannelMixer`), a Media3 audio
-  processor in the local sink. `Player` builds one per engine and writes its `channelMode` and the
+  processor in the local sink. `Player` builds one per opted-in engine and writes its `channelMode` and the
   offload preferences together, so a Remote Output never hears it and the phone applies it again on
   return. Active in every mode with the format unchanged, so a change applies at the next buffer.
+  Stereo bulk-copies bytes; selecting a mode never deliberately seeks, reloads or rebuilds an engine.
 - **ChosenChannelMode.kt**: The Channel Mode the app chose, kept by `AudioBrowser` so a mode set
   before setup, or before the service's Player is replaced, reaches the Player that connects.
 - **DynamicLoadControl.kt**: Custom `LoadControl` with thread-safe, runtime-configurable buffer
