@@ -26,6 +26,7 @@ public extension HybridAudioBrowser {
           audioSession: audioSession,
           networkStatus: networkMonitor,
           bufferDuration: options.ios?.buffer ?? 0,
+          audioProcessing: options.audioProcessing ?? false,
           nowPlayingEnabled: options.autoUpdateNowPlayingMetadata ?? true,
           nowPlayingFormatter: options.nowPlayingMetadataFormatter,
         )

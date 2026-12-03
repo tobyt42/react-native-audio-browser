@@ -89,6 +89,25 @@ struct PlayerChannelModeTests {
   }
 
   @Test @MainActor
+  func changingSelectionDuringPlaybackDoesNotSeekReloadOrRecreate() throws {
+    let engine = MockPlayerEngine()
+    let player = makePlayer(engine: engine, channelMode: .left)
+    try player.setQueue([a])
+    let loads = engine.resolveAndLoadCalls
+    let seeks = engine.seekCalls
+    let rebuilds = engine.recreateCount
+
+    player.channelMode = .right
+    player.channelMode = .stereo
+    player.channelMode = .left
+
+    #expect(player.channelMode == .left)
+    #expect(engine.resolveAndLoadCalls == loads)
+    #expect(engine.seekCalls == seeks)
+    #expect(engine.recreateCount == rebuilds)
+  }
+
+  @Test @MainActor
   func aPlayerMadeWithAModeHandsItToTheEngineWithoutAnEvent() throws {
     let engine = MockPlayerEngine()
     let player = makePlayer(engine: engine, channelMode: .right)
