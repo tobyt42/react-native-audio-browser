@@ -85,6 +85,28 @@ class ChosenChannelModeTest {
   }
 
   @Test
+  fun `a reloaded runtime hears the mode of the player still playing`() {
+    val player = newPlayer()
+    player.channelMode = ChannelMode.LEFT
+
+    // The new runtime read stereo before the service connected.
+    assertEquals(ChannelMode.STEREO, chosen.get(null))
+    chosen.handTo(player)
+
+    assertEquals(ChannelMode.LEFT, chosen.get(player))
+    assertEquals(listOf(ChannelMode.LEFT), emitted)
+  }
+
+  @Test
+  fun `a player in stereo connects without an event`() {
+    val player = newPlayer()
+
+    chosen.handTo(player)
+
+    assertEquals(emptyList<ChannelMode>(), emitted)
+  }
+
+  @Test
   fun `with a player, the player emits the change`() {
     val player = newPlayer()
     chosen.handTo(player)

@@ -76,7 +76,10 @@ class PlayerListener(private val player: Player) : MediaPlayer.Listener {
     newPosition: MediaPlayer.PositionInfo,
     reason: Int,
   ) {
-    if (reason == MediaPlayer.DISCONTINUITY_REASON_SEEK) player.armLoopRange()
+    if (reason == MediaPlayer.DISCONTINUITY_REASON_SEEK) {
+      player.onSeek(newPosition.positionMs)
+      player.armLoopRange()
+    }
     player.oldPosition = oldPosition.positionMs
     // A seek opens a new connection without passing through idle, clearing a failed one's error.
     val loop = player.retryLoop
@@ -212,13 +215,15 @@ class PlayerListener(private val player: Player) : MediaPlayer.Listener {
       val event =
         when (events[i]) {
           MediaPlayer.EVENT_PLAYBACK_STATE_CHANGED ->
+            if (player.consumePinSeekStateChange()) null
             // The session player's state, not the forwarding player's: InterceptingPlayer masks
             // IDLE as READY after a terminal error, which would clear our ERROR state here.
-            PlaybackEvent.ExoPlaybackStateChanged(
-              player.retryView(player.sessionPlayer.playbackState),
-              media3Player.mediaItemCount,
-              player.shouldPlayWhenReady,
-            )
+            else
+              PlaybackEvent.ExoPlaybackStateChanged(
+                player.retryView(player.sessionPlayer.playbackState),
+                media3Player.mediaItemCount,
+                player.shouldPlayWhenReady,
+              )
           MediaPlayer.EVENT_MEDIA_ITEM_TRANSITION ->
             PlaybackEvent.MediaItemTransition(
               player.currentTrack != null,

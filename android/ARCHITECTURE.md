@@ -19,6 +19,7 @@ graph TD
         AB[AudioBrowser.kt<br/>- HybridAudioBrowserSpec<br/>- Owns BrowserManager<br/>- Proxies player calls<br/>- Gate state machine<br/>- Car connection]
         ABP[AudioBrowserPackage.kt]
         CB[Callbacks.kt<br/>- Event interface to JS]
+        LRC[LoopRangeCommand.kt<br/>ext: setLoopRangeOn]
     end
 
     subgraph "Browser System"
@@ -133,6 +134,8 @@ graph TD
     %% Bridge wiring
     JS --> AB
     AB --> CB
+    AB --> LRC
+    LRC --> P
     ABP -.->|registers| AB
     AB --> BM
     AB -->|bindService / ServiceConnection| S
@@ -258,7 +261,7 @@ graph TD
     classDef extension fill:#e3f2fd
     classDef media3 fill:#e0e0e0
 
-    class AB,ABP,CB nitro
+    class AB,ABP,CB,LRC nitro
     class BM,BC,SR,RM,JM,BUR,TLH,ARR,BAR,EX browser
     class HC,RCB http
     class AT,ACTM,ACC,CCF tls
@@ -291,6 +294,9 @@ graph TD
 - **AudioBrowserPackage.kt**: React Native TurboModule package registration; triggers native Nitro load.
 - **Callbacks.kt**: Interface defining all player→JS event callbacks (playback state, metadata, remote
   handlers, favorites, now-playing, connectivity, equalizer, sleep timer).
+- **LoopRangeCommand.kt**: `setLoopRangeOn`, the bridge's `setLoopRange`. With no connected `Player`
+  there is no Active Track, so it throws `Player`'s own message rather than dropping the call as
+  other player commands do.
 
 ### Browser System
 

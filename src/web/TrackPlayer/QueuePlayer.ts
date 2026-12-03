@@ -100,8 +100,10 @@ export class QueuePlayer extends Player {
       this.queue.currentIndex = index
       this.load(track, onLoaded)
     } else if (this._isStopped) {
-      // The element is unloaded while stopped — a bare seek does nothing.
-      this.load(track, onLoaded)
+      // The element is unloaded while stopped — a bare seek does nothing. The
+      // queue entry is unchanged, so this reloads the Active Track rather than
+      // changing it.
+      this.load(track, onLoaded, { reloadsActiveTrack: true })
     } else {
       // Replay the same track - seek to start (or initialPosition if specified)
       this.seekTo(initialPosition ?? 0)
