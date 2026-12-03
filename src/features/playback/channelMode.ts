@@ -5,7 +5,8 @@ import { useNativeUpdatedValue } from '../../utils/useNativeUpdatedValue'
 // MARK: - Types
 
 /**
- * Which stereo channel or channels of the source the player plays:
+ * The selected source channels, applied when audio processing is enabled and
+ * the source/output supports it:
  * - `'stereo'`: the source unchanged.
  * - `'left'`: only the left channel, in both ears as centred mono.
  * - `'right'`: only the right channel, in both ears as centred mono.
@@ -21,7 +22,8 @@ export interface ChannelModeChangedEvent {
 // MARK: - Getters
 
 /**
- * Gets the channel mode. `'stereo'` until it is set.
+ * Gets the selected channel mode, even when processing is unavailable.
+ * `'stereo'` until it is set.
  */
 export function getChannelMode(): ChannelMode {
   return nativeBrowser.getChannelMode()
@@ -32,10 +34,10 @@ export function getChannelMode(): ChannelMode {
 /**
  * Sets the channel mode. It stays through track and queue changes, stop and
  * reset. A mode set before `setupPlayer` is kept, reported and applied once
- * the player is set up. The library does not save it: an app that wants it to
+ * the player is set up with `audioProcessing: true`, where supported. The library does not save it: an app that wants it to
  * survive a relaunch sets it again itself.
  * @param mode - The channel mode to set
- * @remarks On Android, a mode other than `'stereo'` turns `audioOffload` off
+ * @remarks With processing enabled on Android, a mode other than `'stereo'` turns `audioOffload` off
  * while it is set, as offload skips the processing the mode needs.
  */
 export function setChannelMode(mode: ChannelMode): void {

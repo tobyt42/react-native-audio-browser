@@ -218,8 +218,6 @@ namespace margelo::nitro::audiobrowser { struct TrackStyle; }
 namespace margelo::nitro::audiobrowser { struct Track; }
 // Forward declaration of `TransformableRequestConfig` to properly resolve imports.
 namespace margelo::nitro::audiobrowser { struct TransformableRequestConfig; }
-// Forward declaration of `WebSetupOptions` to properly resolve imports.
-namespace margelo::nitro::audiobrowser { struct WebSetupOptions; }
 
 // Include C++ defined types
 #include "AndroidAudioContentType.hpp"
@@ -327,7 +325,6 @@ namespace margelo::nitro::audiobrowser { struct WebSetupOptions; }
 #include "TrackRequest.hpp"
 #include "TrackStyle.hpp"
 #include "TransformableRequestConfig.hpp"
-#include "WebSetupOptions.hpp"
 #include <NitroModules/Null.hpp>
 #include <NitroModules/Promise.hpp>
 #include <NitroModules/Result.hpp>

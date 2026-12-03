@@ -13,14 +13,14 @@ import { NativeAudioBrowser } from '../NativeAudioBrowser'
 
 /**
  * The web Channel Mode, through the real `setupPlayer` with
- * `web.audioProcessing`, a fake Shaka and a fake `AudioContext` that records
+ * `audioProcessing`, a fake Shaka and a fake `AudioContext` that records
  * the audio graph. The tests read which source channels reach the
  * destination, one entry per connected stage.
  */
 
 async function setup(): Promise<NativeAudioBrowser> {
   const browser = new NativeAudioBrowser()
-  await browser.setupPlayer({ web: { audioProcessing: true } })
+  await browser.setupPlayer({ audioProcessing: true })
   return browser
 }
 
@@ -77,7 +77,7 @@ describe('web Channel Mode', () => {
   it('applies a mode set before setup', async () => {
     const browser = new NativeAudioBrowser()
     browser.setChannelMode('right')
-    await browser.setupPlayer({ web: { audioProcessing: true } })
+    await browser.setupPlayer({ audioProcessing: true })
 
     expect(reachingDestination(onlyAudioContext())).toEqual([[['R'], ['R']]])
   })
@@ -106,7 +106,7 @@ describe('web Channel Mode', () => {
 describe('web Channel Mode AudioContext', () => {
   async function harness(): Promise<LifecycleHarness> {
     const h = new LifecycleHarness()
-    await h.setup({ web: { audioProcessing: true } })
+    await h.setup({ audioProcessing: true })
     return h
   }
 

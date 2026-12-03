@@ -22,7 +22,36 @@ channels uses its first two as left and right: `'left'` and `'right'` play
 only the chosen one of those two, in both ears, and its other channels are
 silent. `'stereo'` plays it unchanged.
 
-On web the mode applies only when the app opts in at setup. See [Web](#web).
+## Opt in at setup
+
+Enable processing explicitly on every platform:
+
+```ts
+await setupPlayer({ audioProcessing: true })
+```
+
+The default is `false`. Without opt-in, selecting a mode stores and reports
+it but playback remains unchanged: no Channel Mode processor, tap, Web Audio
+graph, or extra audio-track discovery is needed. The getter, events and hook
+always describe the selected mode; there is no API for whether it is applied.
+
+### Migration
+
+Native apps using Channel Mode must now pass `audioProcessing: true`. Web
+apps must replace `web: { audioProcessing: true }` with the top-level option;
+the old field and empty `web` setup bag are removed without an alias.
+
+Each native setup applies its supplied flag; omitting it on a later setup
+means `false`. Existing setup behavior still applies: Android preserves its
+playback state during reconstruction, while iOS replaces its player and
+clears its queue. The selected mode survives either setup. Web fixes the flag
+on the first successful setup for that player instance, in either direction.
+Reset retains the flag and selected mode; disposal releases graph resources,
+and a fresh web instance may choose a different value.
+
+Implementation rollout: the shared contract and web migration are ticket #46;
+native processing gating is completed by tickets #47 (Android) and #48 (iOS).
+The native default-off guarantee requires those dependent slices.
 
 ::: warning HLS on iOS
 On iOS, an HLS source (`.m3u8`) ignores Channel Mode and always plays in
@@ -62,7 +91,7 @@ track starts, when you replace the queue, and through `stop()` and `reset()`.
 
 You can set it before `setupPlayer` too, on every platform: `getChannelMode()`
 returns it and `onChannelModeChanged` reports it at once, and the player
-plays in it from setup on.
+applies it after opted-in setup when the source/output supports processing.
 
 ## Where it applies
 
@@ -76,21 +105,22 @@ returns to the phone. No API reports whether the mode currently applies.
 
 ### Audio offload (Android)
 
-Audio offload skips the audio processing that Channel Mode needs. While the
-mode is `'left'` or `'right'`, the player turns
+Audio offload skips the audio processing that Channel Mode needs. With
+processing enabled, while the mode is `'left'` or `'right'`, the player turns
 [`audioOffload`](/guide/configuration#android-options-android) off. When the mode
 returns to `'stereo'`, the offload preferences from setup apply again. Without
-`audioOffload` in setup, Channel Mode never turns offload on.
+`audioOffload` in setup, Channel Mode never turns offload on. Disabled
+processing leaves offload policy unchanged for every selected mode.
 
 Switching between `'stereo'` and another mode while offload is in use makes
 the player choose its audio tracks again, so the switch may not be seamless.
 
 ## Web
 
-On web, Channel Mode needs `web.audioProcessing`, which is off by default:
+On web, Channel Mode needs the shared `audioProcessing` opt-in:
 
 ```ts
-await setupPlayer({ web: { audioProcessing: true } })
+await setupPlayer({ audioProcessing: true })
 ```
 
 With it on, playback always goes through a Web Audio graph, in every mode,
@@ -105,7 +135,13 @@ With it off, there is no graph and no CORS request, and `setChannelMode` only
 stores and reports the mode: `getChannelMode()` and `onChannelModeChanged`
 work as on the other platforms, but the audio does not change.
 
-The option is read at the first `setupPlayer` call only. The browser starts
+Stereo routes directly through the AudioContext, bypassing the mixing nodes.
+Native opt-in retains an active Android processor (bulk copying stereo PCM)
+and a separate tap for each eligible iOS progressive item, including stereo.
+Mode switching adds no deliberate seek, reload or engine rebuild; Android
+offload transitions retain their existing possible interruptions.
+
+The option is fixed at the first successful `setupPlayer` call. The browser starts
 the audio graph on the first play the user starts, as it does for any
 autoplay-restricted audio.
 
@@ -156,5 +192,5 @@ yourself and set it again at launch:
 
 ```ts
 setChannelMode(await loadSavedChannelMode())
-await setupPlayer()
+await setupPlayer({ audioProcessing: true })
 ```

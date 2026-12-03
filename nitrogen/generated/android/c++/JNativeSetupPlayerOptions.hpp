@@ -70,7 +70,6 @@
 #include "JVariant_NullType_Double.hpp"
 #include "JVariant_NullType_RemoteButtonLayout.hpp"
 #include "JVariant_String_ArtworkVariants.hpp"
-#include "JWebSetupOptions.hpp"
 #include "NativeAndroidSetupOptions.hpp"
 #include "NativeIOSSetupOptions.hpp"
 #include "NativeUpdateOptions.hpp"
@@ -91,7 +90,6 @@
 #include "Track.hpp"
 #include "TrackRequest.hpp"
 #include "TrackStyle.hpp"
-#include "WebSetupOptions.hpp"
 #include <NitroModules/JNICallable.hpp>
 #include <NitroModules/JNull.hpp>
 #include <NitroModules/JPromise.hpp>
@@ -127,8 +125,6 @@ namespace margelo::nitro::audiobrowser {
       jni::local_ref<JNativeAndroidSetupOptions> android = this->getFieldValue(fieldAndroid);
       static const auto fieldIos = clazz->getField<JNativeIOSSetupOptions>("ios");
       jni::local_ref<JNativeIOSSetupOptions> ios = this->getFieldValue(fieldIos);
-      static const auto fieldWeb = clazz->getField<JWebSetupOptions>("web");
-      jni::local_ref<JWebSetupOptions> web = this->getFieldValue(fieldWeb);
       static const auto fieldOptions = clazz->getField<JNativeUpdateOptions>("options");
       jni::local_ref<JNativeUpdateOptions> options = this->getFieldValue(fieldOptions);
       static const auto fieldAutoUpdateNowPlayingMetadata = clazz->getField<jni::JBoolean>("autoUpdateNowPlayingMetadata");
@@ -145,10 +141,11 @@ namespace margelo::nitro::audiobrowser {
       jni::local_ref<jni::JBoolean> keepSessionAliveOnError = this->getFieldValue(fieldKeepSessionAliveOnError);
       static const auto fieldRemoteOutputs = clazz->getField<JRemoteOutputsOptions>("remoteOutputs");
       jni::local_ref<JRemoteOutputsOptions> remoteOutputs = this->getFieldValue(fieldRemoteOutputs);
+      static const auto fieldAudioProcessing = clazz->getField<jni::JBoolean>("audioProcessing");
+      jni::local_ref<jni::JBoolean> audioProcessing = this->getFieldValue(fieldAudioProcessing);
       return NativeSetupPlayerOptions(
         android != nullptr ? std::make_optional(android->toCpp()) : std::nullopt,
         ios != nullptr ? std::make_optional(ios->toCpp()) : std::nullopt,
-        web != nullptr ? std::make_optional(web->toCpp()) : std::nullopt,
         options != nullptr ? std::make_optional(options->toCpp()) : std::nullopt,
         autoUpdateNowPlayingMetadata != nullptr ? std::make_optional(static_cast<bool>(autoUpdateNowPlayingMetadata->value())) : std::nullopt,
         nowPlayingMetadataFormatter != nullptr ? std::make_optional([&]() -> std::function<std::shared_ptr<Promise<std::optional<NowPlayingUpdate>>>(const FormatNowPlayingParams& /* params */)> {
@@ -164,7 +161,8 @@ namespace margelo::nitro::audiobrowser {
         repeatMode != nullptr ? std::make_optional(repeatMode->toCpp()) : std::nullopt,
         retry != nullptr ? std::make_optional(retry->toCpp()) : std::nullopt,
         keepSessionAliveOnError != nullptr ? std::make_optional(static_cast<bool>(keepSessionAliveOnError->value())) : std::nullopt,
-        remoteOutputs != nullptr ? std::make_optional(remoteOutputs->toCpp()) : std::nullopt
+        remoteOutputs != nullptr ? std::make_optional(remoteOutputs->toCpp()) : std::nullopt,
+        audioProcessing != nullptr ? std::make_optional(static_cast<bool>(audioProcessing->value())) : std::nullopt
       );
     }
 
@@ -174,14 +172,13 @@ namespace margelo::nitro::audiobrowser {
      */
     [[maybe_unused]]
     static jni::local_ref<JNativeSetupPlayerOptions::javaobject> fromCpp(const NativeSetupPlayerOptions& value) {
-      using JSignature = JNativeSetupPlayerOptions(jni::alias_ref<JNativeAndroidSetupOptions>, jni::alias_ref<JNativeIOSSetupOptions>, jni::alias_ref<JWebSetupOptions>, jni::alias_ref<JNativeUpdateOptions>, jni::alias_ref<jni::JBoolean>, jni::alias_ref<JFunc_std__shared_ptr_Promise_std__optional_NowPlayingUpdate____FormatNowPlayingParams::javaobject>, jni::alias_ref<jni::JBoolean>, jni::alias_ref<JRepeatMode>, jni::alias_ref<JVariant_Boolean_RetryConfig>, jni::alias_ref<jni::JBoolean>, jni::alias_ref<JRemoteOutputsOptions>);
+      using JSignature = JNativeSetupPlayerOptions(jni::alias_ref<JNativeAndroidSetupOptions>, jni::alias_ref<JNativeIOSSetupOptions>, jni::alias_ref<JNativeUpdateOptions>, jni::alias_ref<jni::JBoolean>, jni::alias_ref<JFunc_std__shared_ptr_Promise_std__optional_NowPlayingUpdate____FormatNowPlayingParams::javaobject>, jni::alias_ref<jni::JBoolean>, jni::alias_ref<JRepeatMode>, jni::alias_ref<JVariant_Boolean_RetryConfig>, jni::alias_ref<jni::JBoolean>, jni::alias_ref<JRemoteOutputsOptions>, jni::alias_ref<jni::JBoolean>);
       static const auto clazz = javaClassStatic();
       static const auto create = clazz->getStaticMethod<JSignature>("fromCpp");
       return create(
         clazz,
         value.android.has_value() ? JNativeAndroidSetupOptions::fromCpp(value.android.value()) : nullptr,
         value.ios.has_value() ? JNativeIOSSetupOptions::fromCpp(value.ios.value()) : nullptr,
-        value.web.has_value() ? JWebSetupOptions::fromCpp(value.web.value()) : nullptr,
         value.options.has_value() ? JNativeUpdateOptions::fromCpp(value.options.value()) : nullptr,
         value.autoUpdateNowPlayingMetadata.has_value() ? jni::JBoolean::valueOf(value.autoUpdateNowPlayingMetadata.value()) : nullptr,
         value.nowPlayingMetadataFormatter.has_value() ? JFunc_std__shared_ptr_Promise_std__optional_NowPlayingUpdate____FormatNowPlayingParams_cxx::fromCpp(value.nowPlayingMetadataFormatter.value()) : nullptr,
@@ -189,7 +186,8 @@ namespace margelo::nitro::audiobrowser {
         value.repeatMode.has_value() ? JRepeatMode::fromCpp(value.repeatMode.value()) : nullptr,
         value.retry.has_value() ? JVariant_Boolean_RetryConfig::fromCpp(value.retry.value()) : nullptr,
         value.keepSessionAliveOnError.has_value() ? jni::JBoolean::valueOf(value.keepSessionAliveOnError.value()) : nullptr,
-        value.remoteOutputs.has_value() ? JRemoteOutputsOptions::fromCpp(value.remoteOutputs.value()) : nullptr
+        value.remoteOutputs.has_value() ? JRemoteOutputsOptions::fromCpp(value.remoteOutputs.value()) : nullptr,
+        value.audioProcessing.has_value() ? jni::JBoolean::valueOf(value.audioProcessing.value()) : nullptr
       );
     }
   };

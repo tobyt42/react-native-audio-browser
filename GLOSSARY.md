@@ -267,7 +267,7 @@ _Avoid_: remote player, target.
 
 ### Channel Mode
 
-Which stereo channel or channels of the source the Player plays: `'stereo'`, or only `'left'` or `'right'`, played in both ears as centred mono. A setting of the Player, kept across Tracks; a **Remote Output** plays the source unchanged.
+The Player's selected source channels: `'stereo'`, or only `'left'` or `'right'`, played in both ears as centred mono when applied. Selection is kept across Tracks and reported even when processing is disabled or the source/output cannot apply it. A **Remote Output** plays the source unchanged.
 
 _Avoid_: channel (alone: a notification channel, or a station), balance, pan.
 

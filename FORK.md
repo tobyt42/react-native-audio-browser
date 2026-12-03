@@ -27,7 +27,7 @@ Each commit's message gives the full reasoning. Upstream PRs are named by number
 
 ### Channel Mode
 
-`setChannelMode('stereo' | 'left' | 'right')`, `getChannelMode()`, `onChannelModeChanged` and `useChannelMode()`. `'left'` and `'right'` play that side in both ears. Android uses an audio processor at the head of the audio sink, iOS an audio tap on each progressive item (HLS stays stereo, [ADR 0016](docs/adr/0016-channel-mode-rides-a-tap-on-the-ios-player.md)), and web a Web Audio graph behind `setupPlayer({ web: { audioProcessing: true } })`. Guide: [`website/guide/channel-mode.md`](website/guide/channel-mode.md).
+`setChannelMode('stereo' | 'left' | 'right')`, `getChannelMode()`, `onChannelModeChanged` and `useChannelMode()`. `'left'` and `'right'` play that side in both ears. Android uses an audio processor at the head of the audio sink, iOS an audio tap on each progressive item (HLS stays stereo, [ADR 0016](docs/adr/0016-channel-mode-rides-a-tap-on-the-ios-player.md)), and web a Web Audio graph behind `setupPlayer({ audioProcessing: true })`. The shared opt-in and native migration are recorded in [Fork ADR 0002](docs/fork-adr/0002-channel-mode-processing-requires-explicit-opt-in.md). Guide: [`website/guide/channel-mode.md`](website/guide/channel-mode.md).
 
 - Commits: `f05ace4f` (library), `2cc7b040` (guide, glossary entry, ADR 0016), `1bd0bf39` (example app control and stereo test file).
 - Upstream: upstream PR 536, closed as too specialised for core playback. Its review found defects that the fork fixes on its own.
