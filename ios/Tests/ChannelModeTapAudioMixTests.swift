@@ -4,7 +4,7 @@ import Testing
 
 /// What a listener hears through the audio mix an item gets: a real multichannel file rendered by
 /// AVFoundation through the Channel Mode tap.
-@Suite("ChannelModeTap - audio mix")
+@Suite("ChannelModeTap - audio mix", .timeLimit(.minutes(1)))
 struct ChannelModeTapAudioMixTests {
   /// Each channel of the quad source holds its own constant level.
   private let levels: [Float] = [0.1, 0.2, 0.3, 0.4]
@@ -42,18 +42,46 @@ struct ChannelModeTapAudioMixTests {
   /// Renders the quad source through a mix playing `mode`, returning each output channel's level
   /// at the first frame.
   private func render(_ mode: ChannelMode) async throws -> [Float] {
-    let (asset, track) = try await quadTrack()
+    let (asset, loadedTrack) = try await quadTrack()
+    // Only the reader's queue touches the track from here on.
+    nonisolated(unsafe) let track = loadedTrack
+    return try await Self.offThePool { try Self.firstFrameLevels(asset: asset, track: track, mode: mode) }
+  }
+
+  /// `copyNextSampleBuffer()` blocks until AVFoundation renders the frame. Run on a task, it holds
+  /// one of the cooperative pool's threads, of which a CI runner has as few as it has cores, so it
+  /// runs on its own queue instead.
+  private static func offThePool<T: Sendable>(_ work: @escaping @Sendable () throws -> T) async throws -> T {
+    try await withCheckedThrowingContinuation { continuation in
+      DispatchQueue(label: "ChannelModeTapAudioMixTests.reader").async {
+        continuation.resume(with: Result { try work() })
+      }
+    }
+  }
+
+  private struct RenderFailed: Error, CustomStringConvertible {
+    let description: String
+  }
+
+  private static func firstFrameLevels(asset: AVURLAsset, track: AVAssetTrack, mode: ChannelMode) throws -> [Float] {
     let modeSwitch = ChannelModeSwitch()
     modeSwitch.mode = mode
-    let mix = try #require(ChannelModeTap.audioMix(for: track, modeSwitch: modeSwitch))
+    guard let mix = ChannelModeTap.audioMix(for: track, modeSwitch: modeSwitch) else {
+      throw RenderFailed(description: "no audio mix for the quad track")
+    }
 
     let reader = try AVAssetReader(asset: asset)
-    let output = AVAssetReaderAudioMixOutput(audioTracks: [track], audioSettings: Self.readerSettings)
+    let output = AVAssetReaderAudioMixOutput(audioTracks: [track], audioSettings: readerSettings)
     output.audioMix = mix
     reader.add(output)
-    #expect(reader.startReading())
+    defer { reader.cancelReading() }
+    guard reader.startReading() else {
+      throw RenderFailed(description: "the reader did not start: \(String(describing: reader.error))")
+    }
+    guard let sample = output.copyNextSampleBuffer() else {
+      throw RenderFailed(description: "no sample rendered: \(String(describing: reader.error))")
+    }
 
-    let sample = try #require(output.copyNextSampleBuffer())
     var blockBuffer: CMBlockBuffer?
     var sizeNeeded = 0
     CMSampleBufferGetAudioBufferListWithRetainedBlockBuffer(
@@ -68,8 +96,7 @@ struct ChannelModeTapAudioMixTests {
       blockBufferAllocator: nil, blockBufferMemoryAllocator: nil,
       flags: kCMSampleBufferFlag_AudioBufferList_Assure16ByteAlignment, blockBufferOut: &blockBuffer,
     )
-    try #require(status == noErr)
-    reader.cancelReading()
+    guard status == noErr else { throw RenderFailed(description: "no audio buffer list: \(status)") }
     return UnsafeMutableAudioBufferListPointer(list).map { buffer in
       buffer.mData!.assumingMemoryBound(to: Float.self)[0]
     }
