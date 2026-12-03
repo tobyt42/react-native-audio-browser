@@ -49,10 +49,6 @@ on the first successful setup for that player instance, in either direction.
 Reset retains the flag and selected mode; disposal releases graph resources,
 and a fresh web instance may choose a different value.
 
-Implementation rollout: the shared contract and web migration are ticket #46;
-native processing gating is completed by tickets #47 (Android) and #48 (iOS).
-The native default-off guarantee requires those dependent slices.
-
 ::: warning HLS on iOS
 On iOS, an HLS source (`.m3u8`) ignores Channel Mode and always plays in
 stereo: AVPlayer does not let an app process HLS audio. The mode stays set
