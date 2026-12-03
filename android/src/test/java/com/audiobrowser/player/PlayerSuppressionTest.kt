@@ -11,6 +11,7 @@ import com.audiobrowser.model.PlayerSetupOptions
 import com.audiobrowser.remote.FakeRemote
 import com.audiobrowser.silentWavUri
 import com.audiobrowser.util.TrackFactory
+import com.margelo.nitro.audiobrowser.ChannelMode
 import com.margelo.nitro.audiobrowser.Playback
 import com.margelo.nitro.audiobrowser.PlaybackState
 import com.margelo.nitro.audiobrowser.PlayingState
@@ -146,6 +147,24 @@ class PlayerSuppressionTest {
     assertFalse(player.exoPlayer.playWhenReady)
     assertEquals(PlaybackState.PAUSED, player.playbackState)
     assertEquals(PlayingState(false, false), player.getPlayingState())
+  }
+
+  @Test
+  fun `enabling processing waits out transient focus loss and keeps selected mode`() {
+    player.channelMode = ChannelMode.LEFT
+    focus(AudioManager.AUDIOFOCUS_LOSS_TRANSIENT)
+    val engine = player.exoPlayer
+
+    player.setup(PlayerSetupOptions(audioProcessing = true))
+    idle()
+
+    assertSame(engine, player.exoPlayer)
+    assertSuppressed()
+    focus(AudioManager.AUDIOFOCUS_GAIN)
+    idleUntil("playing on an opted-in engine") {
+      player.playbackState == PlaybackState.PLAYING && player.exoPlayer !== engine
+    }
+    assertEquals(ChannelMode.LEFT, player.channelMode)
   }
 
   @Test

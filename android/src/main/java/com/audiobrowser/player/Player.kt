@@ -588,8 +588,9 @@ internal constructor(
    * The Channel Mode. A field of the Player rather than the engine, so it stays through track and
    * queue changes, stop, reset and engine rebuilds. It applies in the local engine's sink only: a
    * remote output plays the source unchanged, and the phone's engine applies it again on return.
-   * Offload skips the sink's processors, so a mode other than stereo turns it off; stereo brings
-   * back the setup's offload preferences.
+   * With audio processing enabled, offload skips the sink's processors, so a mode other than stereo
+   * turns it off; stereo brings back the setup's offload preferences. Without processing, selection
+   * affects neither audio nor offload.
    */
   var channelMode: ChannelMode = ChannelMode.STEREO
     set(value) {
@@ -600,9 +601,9 @@ internal constructor(
     }
 
   /**
-   * The local engine's mixer; a new one with each engine, as a sink's processors are not shared.
+   * The opted-in local engine's mixer, or null with processing disabled. Processors are not shared.
    */
-  private lateinit var channelMixer: ChannelMixer
+  private var channelMixer: ChannelMixer? = null
 
   /**
    * Hands [channelMode] to the local engine: its mixer, then its offload preferences from the
@@ -610,8 +611,14 @@ internal constructor(
    * [localEngine]: a remote never hears it.
    */
   private fun applyChannelMode(audioOffload: AudioOffloadOptions?) {
-    channelMixer.mode = channelMode
-    applyOffloadPreferences(exoPlayer, offloadPreferences(audioOffload, channelMode))
+    channelMixer?.mode = channelMode
+    applyOffloadPreferences(
+      exoPlayer,
+      offloadPreferences(
+        audioOffload,
+        if (channelMixer == null) ChannelMode.STEREO else channelMode,
+      ),
+    )
   }
 
   var playbackSpeed: Float
@@ -791,7 +798,7 @@ internal constructor(
       cache = null
     }
 
-    channelMixer = createChannelMixer()
+    channelMixer = if (setupOptions.audioProcessing) createChannelMixer() else null
     val engine =
       buildPlayerEngine(
         context,
