@@ -52,6 +52,7 @@ data class PlayerSetupOptions(
   var handleAudioBecomingNoisy: Boolean = true,
   var wakeMode: AndroidPlayerWakeMode = AndroidPlayerWakeMode.NONE,
   var audioOffload: AudioOffloadOptions? = null,
+  var audioProcessing: Boolean = false,
   var retryPolicy: RetryPolicy = RetryPolicy.Default,
   // Keeps the media session through a terminal error so external controllers (Android Auto) keep
   // their transport controls. On by default to match iOS, where the session always survives.
@@ -76,6 +77,7 @@ data class PlayerSetupOptions(
     )
 
   fun update(options: NativeSetupPlayerOptions) {
+    audioProcessing = options.audioProcessing ?: false
     options.android?.let { android ->
       android.minBuffer?.let { minBuffer = it }
       android.maxBuffer?.let { maxBuffer = it }

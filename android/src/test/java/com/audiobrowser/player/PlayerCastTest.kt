@@ -51,8 +51,9 @@ class PlayerCastTest {
   fun cast() {
     player.setup(
       PlayerSetupOptions(
+        audioProcessing = true,
         remoteOutputs =
-          RemoteOutputsOptions(cast = true, castReceiverApplicationId = null, sonos = null)
+          RemoteOutputsOptions(cast = true, castReceiverApplicationId = null, sonos = null),
       )
     )
     player.setCallbacks(callbacks)
