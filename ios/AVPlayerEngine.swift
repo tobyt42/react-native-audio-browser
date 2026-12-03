@@ -26,7 +26,7 @@ final class AVPlayerEngine: PlayerEngine {
   private var playbackBoundaryIdentifier = 0
   private var rate: Float = 1
   /// Shared by every item's tap, so a change reaches the playing item without a new audio mix.
-  private let channelModeSwitch = ChannelModeSwitch()
+  private let channelModeSwitch: ChannelModeSwitch?
   private var skipAvailability = (canNext: false, canPrevious: false)
   private var icyCharset: String?
   private let bufferDuration: Double
@@ -40,6 +40,7 @@ final class AVPlayerEngine: PlayerEngine {
     audioSession: AudioSessionController,
     networkStatus: (any NetworkStatusProviding)?,
     bufferDuration: Double,
+    audioProcessing: Bool = false,
     nowPlayingEnabled: Bool,
     nowPlayingFormatter: ((FormatNowPlayingParams) -> Promise<NowPlayingUpdate?>)?,
     nowPlayingInfoController: NowPlayingInfoController = NowPlayingInfoController(),
@@ -47,6 +48,7 @@ final class AVPlayerEngine: PlayerEngine {
     self.callbacks = callbacks
     self.audioSession = audioSession
     self.bufferDuration = bufferDuration
+    channelModeSwitch = audioProcessing ? ChannelModeSwitch() : nil
     self.nowPlayingInfoController = nowPlayingInfoController
     nowPlayingUpdater = NowPlayingUpdater(
       nowPlayingInfoController: nowPlayingInfoController,
@@ -55,7 +57,7 @@ final class AVPlayerEngine: PlayerEngine {
       formatter: nowPlayingFormatter,
     )
     remoteCommandController = RemoteCommandController(callbacks: callbacks)
-    mediaLoader = MediaLoader { [weak resolver] src, track in
+    mediaLoader = MediaLoader(audioProcessing: audioProcessing) { [weak resolver] src, track in
       await resolver?.resolveMediaUrl(src, track: track) ?? MediaResolvedUrl(url: src, headers: nil, userAgent: nil)
     }
 
@@ -234,7 +236,7 @@ final class AVPlayerEngine: PlayerEngine {
   }
 
   func setChannelMode(_ mode: ChannelMode) {
-    channelModeSwitch.mode = mode
+    channelModeSwitch?.mode = mode
   }
 
   func setPlaybackBoundary(at seconds: Double?, identifier: Int) {
@@ -364,7 +366,7 @@ final class AVPlayerEngine: PlayerEngine {
     switch event {
     case let .prepared(item, audioTrack):
       // Without an audio track (HLS) the item plays unchanged: AVPlayer gives a tap no HLS audio (ADR 0016).
-      if let audioTrack {
+      if let channelModeSwitch, let audioTrack {
         item.audioMix = ChannelModeTap.audioMix(for: audioTrack, modeSwitch: channelModeSwitch)
       }
       nowPlayingInfoController.prepareItem(item)

@@ -15,8 +15,18 @@ final class MediaLoader {
   /// Resolves a src into a URL and headers; gets the `Track` so it can apply the consumer's
   /// `media.resolve(track)`.
   private let resolveUrl: (String, Track?) async -> MediaResolvedUrl
+  private let audioProcessing: Bool
+  private let loadAudioTrack: (AVURLAsset) async throws -> AVAssetTrack?
 
-  init(resolveUrl: @escaping (String, Track?) async -> MediaResolvedUrl) {
+  init(
+    audioProcessing: Bool = false,
+    loadAudioTrack: @escaping (AVURLAsset) async throws -> AVAssetTrack? = { asset in
+      try await asset.loadTracks(withMediaType: .audio).first
+    },
+    resolveUrl: @escaping (String, Track?) async -> MediaResolvedUrl,
+  ) {
+    self.audioProcessing = audioProcessing
+    self.loadAudioTrack = loadAudioTrack
     self.resolveUrl = resolveUrl
   }
 
@@ -27,7 +37,7 @@ final class MediaLoader {
 
   enum Event {
     /// `audioTrack` is the asset's first audio track: nil for HLS, whose tracks AVFoundation
-    /// does not expose, or when it could not load.
+    /// does not expose, when processing is disabled, or when it could not load.
     case prepared(AVPlayerItem, audioTrack: AVAssetTrack?)
     /// The retry loop decides whether another attempt could help.
     case failed(Error)
@@ -46,7 +56,7 @@ final class MediaLoader {
   /// cancels it.
   private(set) var mediaResolverTask: Task<Void, Never>?
   private var metadataLoadTask: Task<Void, Never>?
-  private var playableLoadTask: Task<Void, Never>?
+  private(set) var playableLoadTask: Task<Void, Never>?
 
   // MARK: - Public API
 
@@ -128,8 +138,9 @@ final class MediaLoader {
           onEvent?(.unplayable)
           return
         }
-        // Before the item exists, so its audio mix is in place before it first plays.
-        let audioTrack = try? await pendingAsset.loadTracks(withMediaType: .audio).first
+        // Opted-in items discover their track before they first play. Ordinary playback
+        // skips this additional asynchronous load entirely.
+        let audioTrack = audioProcessing ? try? await loadAudioTrack(pendingAsset) : nil
         guard isCurrent(pendingAsset) else { return }
         let avItem = AVPlayerItem(asset: pendingAsset)
         avItem.preferredForwardBufferDuration = shortStartBuffer
