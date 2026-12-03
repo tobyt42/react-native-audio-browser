@@ -15,7 +15,8 @@ final class MediaLoader {
   /// Resolves a src into a URL and headers; gets the `Track` so it can apply the consumer's
   /// `media.resolve(track)`.
   private let resolveUrl: (String, Track?) async -> MediaResolvedUrl
-  private let audioProcessing: Bool
+  /// One switch shared by this loader's per-item taps; absent for ordinary playback.
+  private let channelModeSwitch: ChannelModeSwitch?
   private let loadAudioTrack: (AVURLAsset) async throws -> AVAssetTrack?
 
   init(
@@ -25,7 +26,7 @@ final class MediaLoader {
     },
     resolveUrl: @escaping (String, Track?) async -> MediaResolvedUrl,
   ) {
-    self.audioProcessing = audioProcessing
+    channelModeSwitch = audioProcessing ? ChannelModeSwitch() : nil
     self.loadAudioTrack = loadAudioTrack
     self.resolveUrl = resolveUrl
   }
@@ -59,6 +60,10 @@ final class MediaLoader {
   private(set) var playableLoadTask: Task<Void, Never>?
 
   // MARK: - Public API
+
+  func setChannelMode(_ mode: ChannelMode) {
+    channelModeSwitch?.mode = mode
+  }
 
   /// Resolves `src` and loads the result, reporting through `onEvent`. Cancels a resolve in
   /// flight; the previous asset's loads stay current, and can still report, until the new
@@ -140,9 +145,14 @@ final class MediaLoader {
         }
         // Opted-in items discover their track before they first play. Ordinary playback
         // skips this additional asynchronous load entirely.
-        let audioTrack = audioProcessing ? try? await loadAudioTrack(pendingAsset) : nil
+        let audioTrack = channelModeSwitch != nil ? try? await loadAudioTrack(pendingAsset) : nil
         guard isCurrent(pendingAsset) else { return }
         let avItem = AVPlayerItem(asset: pendingAsset)
+        // A progressive item gets its own tap before playback. HLS has no exposed track,
+        // so it plays unchanged (ADR 0016).
+        if let channelModeSwitch, let audioTrack {
+          avItem.audioMix = ChannelModeTap.audioMix(for: audioTrack, modeSwitch: channelModeSwitch)
+        }
         avItem.preferredForwardBufferDuration = shortStartBuffer
           ? min(1, bufferDuration > 0 ? bufferDuration / 1000 : 1)
           : bufferDuration / 1000

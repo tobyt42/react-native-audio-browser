@@ -17,6 +17,8 @@ import { NativeAudioBrowser } from './NativeAudioBrowser'
  */
 
 let supported = true
+let attachmentFails = false
+let destroyedPlayers = 0
 
 const loads: { uri: string; crossOrigin: string | null }[] = []
 
@@ -27,6 +29,11 @@ class FakeShakaPlayer {
   }
   attach(element: HTMLMediaElement): Promise<void> {
     this.element = element
+    if (attachmentFails) return Promise.reject(new Error('Attachment failed'))
+    return Promise.resolve()
+  }
+  destroy(): Promise<void> {
+    destroyedPlayers += 1
     return Promise.resolve()
   }
   getNetworkingEngine(): { registerRequestFilter: () => void } {
@@ -72,6 +79,8 @@ async function setup(options?: {
 beforeEach(() => {
   ;(globalThis as unknown as { __DEV__: boolean }).__DEV__ = false
   supported = true
+  attachmentFails = false
+  destroyedPlayers = 0
   loads.length = 0
   installFakeAudioContext()
   document.body.innerHTML = ''
@@ -219,6 +228,39 @@ describe('web processing lifetime and selected mode', () => {
 })
 
 describe('web processing setup and switching', () => {
+  it.each([false, true])(
+    'releases a failed enabled setup before a successful %s retry',
+    async (audioProcessing) => {
+      const browser = new NativeAudioBrowser()
+      browser.setChannelMode('left')
+      attachmentFails = true
+      await expect(
+        browser.setupPlayer({ audioProcessing: true })
+      ).rejects.toThrow('Attachment failed')
+      const failedContext = FakeAudioContext.instances[0]!
+      expect(failedContext.state).toBe('closed')
+      expect(document.querySelectorAll('audio')).toHaveLength(0)
+      expect(destroyedPlayers).toBe(1)
+
+      attachmentFails = false
+      await browser.setupPlayer({ audioProcessing })
+      browser.load(track(1))
+      await tick()
+      expect(browser.getChannelMode()).toBe('left')
+      expect(document.querySelectorAll('audio')).toHaveLength(1)
+      expect(loads).toEqual([
+        {
+          uri: 'https://cdn.example.com/1.mp3',
+          crossOrigin: audioProcessing ? 'anonymous' : null
+        }
+      ])
+      expect(
+        FakeAudioContext.instances.filter(({ state }) => state !== 'closed')
+      ).toHaveLength(audioProcessing ? 1 : 0)
+      browser.dispose()
+    }
+  )
+
   it('does not fix availability when setup fails before initialization', async () => {
     const browser = new NativeAudioBrowser()
     supported = false
