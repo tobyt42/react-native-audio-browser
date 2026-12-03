@@ -71,9 +71,9 @@ subgraph Controllers["Controllers"]
 end
 
 subgraph Loaders["Media Loading"]
-  ML["MediaLoader<br/>@MainActor<br/>URL resolution, AVURLAsset<br/>Metadata + playable loading"]
+  ML["MediaLoader<br/>@MainActor<br/>URL resolution, AVURLAsset<br/>Metadata + playable loading<br/>Opted-in ChannelModeSwitch + per-item audio mix"]
   NPU["NowPlayingUpdater<br/>@MainActor<br/>Track metadata + artwork (Kingfisher)<br/>lines ranked by NowPlayingLines"]
-  CMT["ChannelModeTap<br/>MTAudioProcessingTap on each item's audio mix<br/>plays the engine's ChannelModeSwitch (ADR 0016)"]
+  CMT["ChannelModeTap<br/>MTAudioProcessingTap on each opted-in item's audio mix<br/>plays the loader's ChannelModeSwitch (ADR 0016)"]
 end
 
 subgraph CarPlay["CarPlay"]
@@ -129,7 +129,7 @@ TP -.->|"onEvent: EngineEvent"| PC
 TP -->|Controls| AVP
 TP -->|Owns| ML
 TP -->|Owns| NPU
-TP -->|"Channel Mode: a tap per item"| CMT
+ML -->|"Channel Mode: a tap per opted-in item"| CMT
 CMT -->|"Mixes item audio"| AVP
 TP -->|Owns| RCC
 TP -->|Owns| NPIC
