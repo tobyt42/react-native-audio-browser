@@ -23,16 +23,26 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
-  # Copied from upstream's release.yml. The release triggers on the same push
+  # The release triggers on the same push
   # as Test, so it would otherwise publish without waiting for the result.
   # Wait for Test on this exact SHA. No secrets and no environment here, so a
   # hang cannot sit on the publishing rights.
   gate:
     name: Gate on Test
     runs-on: ubuntu-latest
+    timeout-minutes: 190
     permissions:
+      contents: read
       actions: read
+      checks: read
     steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+        with:
+          node-version: '24'
+          package-manager-cache: false
       - name: Wait for Test to succeed on this commit
         env:
           GH_TOKEN: ${{ github.token }}
@@ -41,28 +51,7 @@ jobs:
             echo "$GITHUB_EVENT_NAME run — skipping the Test gate"
             exit 0
           fi
-          deadline=$((SECONDS + 2700))
-          while [ "$SECONDS" -lt "$deadline" ]; do
-            run=$(gh run list --repo "$GITHUB_REPOSITORY" --workflow Test \
-              --commit "$GITHUB_SHA" --limit 1 --json status,conclusion)
-            status=$(echo "$run" | jq -r '.[0].status // "missing"')
-            conclusion=$(echo "$run" | jq -r '.[0].conclusion // ""')
-            case "$status" in
-              completed)
-                if [ "$conclusion" = "success" ]; then
-                  echo "Test succeeded"
-                  exit 0
-                fi
-                echo "Test concluded '$conclusion' — refusing to release"
-                exit 1
-                ;;
-              missing) echo "waiting for Test to start…" ;;
-              *) echo "Test $status…" ;;
-            esac
-            sleep 20
-          done
-          echo "timed out waiting for Test"
-          exit 1
+          node scripts/ci/wait-for-test.ts
 
   release:
     name: Publish to npm
