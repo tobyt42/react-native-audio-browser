@@ -32,8 +32,6 @@
 namespace margelo::nitro::audiobrowser { struct NativeAndroidSetupOptions; }
 // Forward declaration of `NativeIOSSetupOptions` to properly resolve imports.
 namespace margelo::nitro::audiobrowser { struct NativeIOSSetupOptions; }
-// Forward declaration of `WebSetupOptions` to properly resolve imports.
-namespace margelo::nitro::audiobrowser { struct WebSetupOptions; }
 // Forward declaration of `NativeUpdateOptions` to properly resolve imports.
 namespace margelo::nitro::audiobrowser { struct NativeUpdateOptions; }
 // Forward declaration of `NowPlayingUpdate` to properly resolve imports.
@@ -50,7 +48,6 @@ namespace margelo::nitro::audiobrowser { struct RemoteOutputsOptions; }
 #include "NativeAndroidSetupOptions.hpp"
 #include <optional>
 #include "NativeIOSSetupOptions.hpp"
-#include "WebSetupOptions.hpp"
 #include "NativeUpdateOptions.hpp"
 #include "NowPlayingUpdate.hpp"
 #include <NitroModules/Promise.hpp>
@@ -70,7 +67,6 @@ namespace margelo::nitro::audiobrowser {
   public:
     std::optional<NativeAndroidSetupOptions> android     SWIFT_PRIVATE;
     std::optional<NativeIOSSetupOptions> ios     SWIFT_PRIVATE;
-    std::optional<WebSetupOptions> web     SWIFT_PRIVATE;
     std::optional<NativeUpdateOptions> options     SWIFT_PRIVATE;
     std::optional<bool> autoUpdateNowPlayingMetadata     SWIFT_PRIVATE;
     std::optional<std::function<std::shared_ptr<Promise<std::optional<NowPlayingUpdate>>>(const FormatNowPlayingParams& /* params */)>> nowPlayingMetadataFormatter     SWIFT_PRIVATE;
@@ -79,10 +75,11 @@ namespace margelo::nitro::audiobrowser {
     std::optional<std::variant<bool, RetryConfig>> retry     SWIFT_PRIVATE;
     std::optional<bool> keepSessionAliveOnError     SWIFT_PRIVATE;
     std::optional<RemoteOutputsOptions> remoteOutputs     SWIFT_PRIVATE;
+    std::optional<bool> audioProcessing     SWIFT_PRIVATE;
 
   public:
     NativeSetupPlayerOptions() = default;
-    explicit NativeSetupPlayerOptions(std::optional<NativeAndroidSetupOptions> android, std::optional<NativeIOSSetupOptions> ios, std::optional<WebSetupOptions> web, std::optional<NativeUpdateOptions> options, std::optional<bool> autoUpdateNowPlayingMetadata, std::optional<std::function<std::shared_ptr<Promise<std::optional<NowPlayingUpdate>>>(const FormatNowPlayingParams& /* params */)>> nowPlayingMetadataFormatter, std::optional<bool> playWhenReady, std::optional<RepeatMode> repeatMode, std::optional<std::variant<bool, RetryConfig>> retry, std::optional<bool> keepSessionAliveOnError, std::optional<RemoteOutputsOptions> remoteOutputs): android(android), ios(ios), web(web), options(options), autoUpdateNowPlayingMetadata(autoUpdateNowPlayingMetadata), nowPlayingMetadataFormatter(nowPlayingMetadataFormatter), playWhenReady(playWhenReady), repeatMode(repeatMode), retry(retry), keepSessionAliveOnError(keepSessionAliveOnError), remoteOutputs(remoteOutputs) {}
+    explicit NativeSetupPlayerOptions(std::optional<NativeAndroidSetupOptions> android, std::optional<NativeIOSSetupOptions> ios, std::optional<NativeUpdateOptions> options, std::optional<bool> autoUpdateNowPlayingMetadata, std::optional<std::function<std::shared_ptr<Promise<std::optional<NowPlayingUpdate>>>(const FormatNowPlayingParams& /* params */)>> nowPlayingMetadataFormatter, std::optional<bool> playWhenReady, std::optional<RepeatMode> repeatMode, std::optional<std::variant<bool, RetryConfig>> retry, std::optional<bool> keepSessionAliveOnError, std::optional<RemoteOutputsOptions> remoteOutputs, std::optional<bool> audioProcessing): android(android), ios(ios), options(options), autoUpdateNowPlayingMetadata(autoUpdateNowPlayingMetadata), nowPlayingMetadataFormatter(nowPlayingMetadataFormatter), playWhenReady(playWhenReady), repeatMode(repeatMode), retry(retry), keepSessionAliveOnError(keepSessionAliveOnError), remoteOutputs(remoteOutputs), audioProcessing(audioProcessing) {}
 
   public:
     // NativeSetupPlayerOptions is not equatable because these properties are not equatable: nowPlayingMetadataFormatter
@@ -100,7 +97,6 @@ namespace margelo::nitro {
       return margelo::nitro::audiobrowser::NativeSetupPlayerOptions(
         JSIConverter<std::optional<margelo::nitro::audiobrowser::NativeAndroidSetupOptions>>::fromJSI(runtime, obj.getProperty(runtime, PropNameIDCache::get(runtime, "android"))),
         JSIConverter<std::optional<margelo::nitro::audiobrowser::NativeIOSSetupOptions>>::fromJSI(runtime, obj.getProperty(runtime, PropNameIDCache::get(runtime, "ios"))),
-        JSIConverter<std::optional<margelo::nitro::audiobrowser::WebSetupOptions>>::fromJSI(runtime, obj.getProperty(runtime, PropNameIDCache::get(runtime, "web"))),
         JSIConverter<std::optional<margelo::nitro::audiobrowser::NativeUpdateOptions>>::fromJSI(runtime, obj.getProperty(runtime, PropNameIDCache::get(runtime, "options"))),
         JSIConverter<std::optional<bool>>::fromJSI(runtime, obj.getProperty(runtime, PropNameIDCache::get(runtime, "autoUpdateNowPlayingMetadata"))),
         JSIConverter<std::optional<std::function<std::shared_ptr<Promise<std::optional<margelo::nitro::audiobrowser::NowPlayingUpdate>>>(const margelo::nitro::audiobrowser::FormatNowPlayingParams&)>>>::fromJSI(runtime, obj.getProperty(runtime, PropNameIDCache::get(runtime, "nowPlayingMetadataFormatter"))),
@@ -108,14 +104,14 @@ namespace margelo::nitro {
         JSIConverter<std::optional<margelo::nitro::audiobrowser::RepeatMode>>::fromJSI(runtime, obj.getProperty(runtime, PropNameIDCache::get(runtime, "repeatMode"))),
         JSIConverter<std::optional<std::variant<bool, margelo::nitro::audiobrowser::RetryConfig>>>::fromJSI(runtime, obj.getProperty(runtime, PropNameIDCache::get(runtime, "retry"))),
         JSIConverter<std::optional<bool>>::fromJSI(runtime, obj.getProperty(runtime, PropNameIDCache::get(runtime, "keepSessionAliveOnError"))),
-        JSIConverter<std::optional<margelo::nitro::audiobrowser::RemoteOutputsOptions>>::fromJSI(runtime, obj.getProperty(runtime, PropNameIDCache::get(runtime, "remoteOutputs")))
+        JSIConverter<std::optional<margelo::nitro::audiobrowser::RemoteOutputsOptions>>::fromJSI(runtime, obj.getProperty(runtime, PropNameIDCache::get(runtime, "remoteOutputs"))),
+        JSIConverter<std::optional<bool>>::fromJSI(runtime, obj.getProperty(runtime, PropNameIDCache::get(runtime, "audioProcessing")))
       );
     }
     static inline jsi::Value toJSI(jsi::Runtime& runtime, const margelo::nitro::audiobrowser::NativeSetupPlayerOptions& arg) {
       jsi::Object obj(runtime);
       obj.setProperty(runtime, PropNameIDCache::get(runtime, "android"), JSIConverter<std::optional<margelo::nitro::audiobrowser::NativeAndroidSetupOptions>>::toJSI(runtime, arg.android));
       obj.setProperty(runtime, PropNameIDCache::get(runtime, "ios"), JSIConverter<std::optional<margelo::nitro::audiobrowser::NativeIOSSetupOptions>>::toJSI(runtime, arg.ios));
-      obj.setProperty(runtime, PropNameIDCache::get(runtime, "web"), JSIConverter<std::optional<margelo::nitro::audiobrowser::WebSetupOptions>>::toJSI(runtime, arg.web));
       obj.setProperty(runtime, PropNameIDCache::get(runtime, "options"), JSIConverter<std::optional<margelo::nitro::audiobrowser::NativeUpdateOptions>>::toJSI(runtime, arg.options));
       obj.setProperty(runtime, PropNameIDCache::get(runtime, "autoUpdateNowPlayingMetadata"), JSIConverter<std::optional<bool>>::toJSI(runtime, arg.autoUpdateNowPlayingMetadata));
       obj.setProperty(runtime, PropNameIDCache::get(runtime, "nowPlayingMetadataFormatter"), JSIConverter<std::optional<std::function<std::shared_ptr<Promise<std::optional<margelo::nitro::audiobrowser::NowPlayingUpdate>>>(const margelo::nitro::audiobrowser::FormatNowPlayingParams&)>>>::toJSI(runtime, arg.nowPlayingMetadataFormatter));
@@ -124,6 +120,7 @@ namespace margelo::nitro {
       obj.setProperty(runtime, PropNameIDCache::get(runtime, "retry"), JSIConverter<std::optional<std::variant<bool, margelo::nitro::audiobrowser::RetryConfig>>>::toJSI(runtime, arg.retry));
       obj.setProperty(runtime, PropNameIDCache::get(runtime, "keepSessionAliveOnError"), JSIConverter<std::optional<bool>>::toJSI(runtime, arg.keepSessionAliveOnError));
       obj.setProperty(runtime, PropNameIDCache::get(runtime, "remoteOutputs"), JSIConverter<std::optional<margelo::nitro::audiobrowser::RemoteOutputsOptions>>::toJSI(runtime, arg.remoteOutputs));
+      obj.setProperty(runtime, PropNameIDCache::get(runtime, "audioProcessing"), JSIConverter<std::optional<bool>>::toJSI(runtime, arg.audioProcessing));
       return obj;
     }
     static inline bool canConvert(jsi::Runtime& runtime, const jsi::Value& value) {
@@ -136,7 +133,6 @@ namespace margelo::nitro {
       }
       if (!JSIConverter<std::optional<margelo::nitro::audiobrowser::NativeAndroidSetupOptions>>::canConvert(runtime, obj.getProperty(runtime, PropNameIDCache::get(runtime, "android")))) return false;
       if (!JSIConverter<std::optional<margelo::nitro::audiobrowser::NativeIOSSetupOptions>>::canConvert(runtime, obj.getProperty(runtime, PropNameIDCache::get(runtime, "ios")))) return false;
-      if (!JSIConverter<std::optional<margelo::nitro::audiobrowser::WebSetupOptions>>::canConvert(runtime, obj.getProperty(runtime, PropNameIDCache::get(runtime, "web")))) return false;
       if (!JSIConverter<std::optional<margelo::nitro::audiobrowser::NativeUpdateOptions>>::canConvert(runtime, obj.getProperty(runtime, PropNameIDCache::get(runtime, "options")))) return false;
       if (!JSIConverter<std::optional<bool>>::canConvert(runtime, obj.getProperty(runtime, PropNameIDCache::get(runtime, "autoUpdateNowPlayingMetadata")))) return false;
       if (!JSIConverter<std::optional<std::function<std::shared_ptr<Promise<std::optional<margelo::nitro::audiobrowser::NowPlayingUpdate>>>(const margelo::nitro::audiobrowser::FormatNowPlayingParams&)>>>::canConvert(runtime, obj.getProperty(runtime, PropNameIDCache::get(runtime, "nowPlayingMetadataFormatter")))) return false;
@@ -145,6 +141,7 @@ namespace margelo::nitro {
       if (!JSIConverter<std::optional<std::variant<bool, margelo::nitro::audiobrowser::RetryConfig>>>::canConvert(runtime, obj.getProperty(runtime, PropNameIDCache::get(runtime, "retry")))) return false;
       if (!JSIConverter<std::optional<bool>>::canConvert(runtime, obj.getProperty(runtime, PropNameIDCache::get(runtime, "keepSessionAliveOnError")))) return false;
       if (!JSIConverter<std::optional<margelo::nitro::audiobrowser::RemoteOutputsOptions>>::canConvert(runtime, obj.getProperty(runtime, PropNameIDCache::get(runtime, "remoteOutputs")))) return false;
+      if (!JSIConverter<std::optional<bool>>::canConvert(runtime, obj.getProperty(runtime, PropNameIDCache::get(runtime, "audioProcessing")))) return false;
       return true;
     }
   };

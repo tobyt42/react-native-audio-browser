@@ -103,6 +103,7 @@ const configuration: BrowserConfiguration = {
 
 export const setupBrowser = async () => {
   await AudioBrowser.setupPlayer({
+    audioProcessing: true,
     retry: true,
     remoteOutputs: { cast: true, sonos: true }
   })
