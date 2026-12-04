@@ -1,7 +1,16 @@
 import { setTimeout as sleep } from 'node:timers/promises'
 
-export const maxAttempts = 6 // Initial attempt plus five retries.
-export const recoveryWindowMs = 3 * 60 * 60 * 1000
+// Each attempt that GitHub cannot place on a runner waits about 15 minutes
+// before it is cancelled, so the time window, not this cap, normally ends
+// recovery. The cap only guards against a runaway loop; GitHub allows 50
+// attempts per run.
+export const maxAttempts = 30
+const hour = 60 * 60 * 1000
+export const recoveryWindowMs = 5 * hour
+// The gate starts at the push, about 15 minutes before recovery does, and must
+// outlast recovery's final rerun. GitHub-hosted jobs stop at 6 hours.
+export const gateWindowMs = 5.75 * hour
+const maxRetryDelayMs = 4 * 60_000
 const acquisitionError =
   'The job was not acquired by Runner of type hosted even after multiple attempts'
 
@@ -107,7 +116,10 @@ export async function retryJobs(
 }
 
 export function retryAt(run: Run) {
-  return Date.parse(run.updated_at) + 60_000 * 2 ** (run.run_attempt - 1)
+  return (
+    Date.parse(run.updated_at) +
+    Math.min(60_000 * 2 ** (run.run_attempt - 1), maxRetryDelayMs)
+  )
 }
 
 export async function isCurrent(api: Api, run: Run) {
@@ -171,7 +183,7 @@ export async function recover(
     }
     await wait(30_000)
   }
-  throw new Error(`Run ${runId}: runner recovery exceeded three hours`)
+  throw new Error(`Run ${runId}: runner recovery exceeded five hours`)
 }
 
 export async function waitForTest(
@@ -179,7 +191,7 @@ export async function waitForTest(
   sha: string,
   { now = Date.now, wait = sleep, log = console.log }: MonitorOptions = {}
 ) {
-  const deadline = now() + recoveryWindowMs
+  const deadline = now() + gateWindowMs
   while (now() < deadline) {
     const head = await api('commits/main')
     if (head.sha !== sha)
@@ -207,6 +219,6 @@ export async function waitForTest(
     await wait(30_000)
   }
   throw new Error(
-    'Timed out waiting for Test and runner recovery after three hours'
+    'Timed out waiting for Test and runner recovery after five hours 45 minutes'
   )
 }
