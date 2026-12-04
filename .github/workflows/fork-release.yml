@@ -30,7 +30,7 @@ jobs:
   gate:
     name: Gate on Test
     runs-on: ubuntu-latest
-    timeout-minutes: 190
+    timeout-minutes: 355
     permissions:
       contents: read
       actions: read

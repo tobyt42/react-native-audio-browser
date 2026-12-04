@@ -2,6 +2,7 @@ import { readFileSync, readdirSync } from 'node:fs'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import type { Api } from './runner-recovery.ts'
 import {
+  gateWindowMs,
   githubApi,
   isCurrent,
   maxAttempts,
@@ -158,7 +159,7 @@ describe('recovery monitor', () => {
     expect(posts[0]!.path).toBe('actions/runs/42/rerun-failed-jobs')
     expect(posts[0]!.time).toBe(retryAt(run))
   })
-  it('performs at most five retries with exponential delays', async () => {
+  it('retries up to the attempt cap with delays capped at four minutes', async () => {
     const f = fixture()
     const wait = async (ms: number) => {
       await f.options.wait(ms)
@@ -171,14 +172,44 @@ describe('recovery monitor', () => {
     }
     await recover(f.api, 42, { ...f.options, wait })
     const posts = f.requests.filter((r) => r.method === 'POST')
-    expect(posts).toHaveLength(5)
-    expect(
-      posts.map(
-        (post, i) =>
-          post.time - (posts[i - 1]?.time ?? Date.parse(run.updated_at))
-      )
-    ).toEqual([60_000, 150_000, 270_000, 510_000, 990_000])
-    expect(f.current().run_attempt).toBe(6)
+    expect(posts).toHaveLength(maxAttempts - 1)
+    const gaps = posts.map(
+      (post, i) =>
+        post.time - (posts[i - 1]?.time ?? Date.parse(run.updated_at))
+    )
+    expect(gaps.slice(0, 5)).toEqual([
+      60_000, 150_000, 270_000, 270_000, 270_000
+    ])
+    expect(f.current().run_attempt).toBe(maxAttempts)
+  })
+  it('keeps retrying for the whole window when every attempt waits 15 minutes for a runner', async () => {
+    const f = fixture()
+    let queuedAt = 0
+    const wait = async (ms: number) => {
+      await f.options.wait(ms)
+      if (f.current().status === 'queued') {
+        queuedAt ||= f.options.now()
+        if (f.options.now() - queuedAt >= 15 * 60_000) {
+          queuedAt = 0
+          f.setRun({
+            status: 'completed',
+            updated_at: new Date(f.options.now()).toISOString()
+          })
+        }
+      }
+    }
+    await expect(recover(f.api, 42, { ...f.options, wait })).rejects.toThrow(
+      'exceeded five hours'
+    )
+    const posts = f.requests.filter((r) => r.method === 'POST')
+    // The six attempts that ran out on 2026-12-04 spanned about two hours.
+    expect(posts.length).toBeGreaterThanOrEqual(14)
+    expect(f.current().run_attempt).toBeLessThan(maxAttempts)
+    // The release gate, which starts ~15 minutes earlier, must still be
+    // waiting when the last rerun requested in the window concludes.
+    expect(gateWindowMs).toBeGreaterThanOrEqual(
+      15 * 60_000 + recoveryWindowMs + 20 * 60_000
+    )
   })
   it('does not submit twice while GitHub still reports the old attempt', async () => {
     const f = fixture()
@@ -229,7 +260,7 @@ describe('recovery monitor', () => {
   it('has a hard time limit even if GitHub never picks up the rerun', async () => {
     const f = fixture()
     await expect(recover(f.api, 42, f.options)).rejects.toThrow(
-      'exceeded three hours'
+      'exceeded five hours'
     )
   })
   it('finds fork PRs when GitHub omits pull_requests from the run', async () => {
@@ -316,9 +347,9 @@ describe('release gate', () => {
   it('times out if recovery never starts', async () => {
     const f = fixture()
     await expect(waitForTest(f.api, 'abc', f.options)).rejects.toThrow(
-      'three hours'
+      'five hours 45 minutes'
     )
-    expect(f.options.now()).toBe(Date.parse(run.updated_at) + recoveryWindowMs)
+    expect(f.options.now()).toBe(Date.parse(run.updated_at) + gateWindowMs)
   })
 })
 
