@@ -183,6 +183,168 @@ struct ClearAssetTests {
 @Suite("async loading")
 @MainActor
 struct AsyncLoadingTests {
+  @Test(arguments: [
+    ([false, true] as [Bool?], [false, true]),
+    ([true, false] as [Bool?], [true, false]),
+    ([true, nil] as [Bool?], [true, false]),
+  ])
+  func reconstructedLoadersUseOnlyTheNewProcessingConfiguration(
+    configurations: [Bool?], expectedMixes: [Bool],
+  ) async throws {
+    let url = try makeSilentAudioFile()
+    defer { try? FileManager.default.removeItem(at: url) }
+    var outgoing: MediaLoader?
+    var preparedItems: [AVPlayerItem] = []
+    var discoveries = 0
+    for configuration in configurations {
+      outgoing?.cancelAll()
+      outgoing?.clearAsset()
+      let loader = MediaLoader(audioProcessing: configuration ?? false, loadAudioTrack: { asset in
+        discoveries += 1
+        return try await asset.loadTracks(withMediaType: .audio).first
+      }) { src, _ in
+        MediaResolvedUrl(url: src, headers: nil, userAgent: nil)
+      }
+      // Player hands its retained selection to each replacement engine before loading.
+      loader.setChannelMode(.left)
+      loader.onEvent = { event in
+        if case let .prepared(item, _) = event { preparedItems.append(item) }
+      }
+      await load(loader, url.absoluteString)
+      let pending = loader.playableLoadTask
+      try await withinTimeLimit { await pending?.value }
+      outgoing = loader
+    }
+    #expect(preparedItems.map { $0.audioMix != nil } == expectedMixes)
+    #expect(discoveries == 1)
+    outgoing?.cancelAll()
+    outgoing?.clearAsset()
+  }
+
+  @Test
+  func optedInItemsKeepIndependentTapsThroughSelectionChanges() async throws {
+    let url = try makeSilentAudioFile()
+    defer { try? FileManager.default.removeItem(at: url) }
+    let loader = MediaLoader(audioProcessing: true) { src, _ in
+      MediaResolvedUrl(url: src, headers: nil, userAgent: nil)
+    }
+    let spy = MediaLoaderSpy()
+    loader.onEvent = { spy.record($0) }
+    for mode: ChannelMode in [.stereo, .left] {
+      loader.setChannelMode(mode)
+      await load(loader, url.absoluteString)
+      let pending = loader.playableLoadTask
+      try await withinTimeLimit { await pending?.value }
+    }
+    #expect(spy.preparedItems.count == 2)
+    let first = try #require(spy.preparedItems.first?.audioMix?.inputParameters.first?.audioTapProcessor)
+    let second = try #require(spy.preparedItems.last?.audioMix?.inputParameters.first?.audioTapProcessor)
+    #expect(first !== second)
+    loader.setChannelMode(.stereo)
+    #expect(spy.preparedItems.first?.audioMix?.inputParameters.first?.audioTapProcessor === first)
+    loader.cancelAll()
+  }
+
+  @Test(arguments: [false, true])
+  func lateAudioTrackDiscoveryCannotPrepareACancelledOrReplacedItem(replace: Bool) async throws {
+    let first = try makeSilentAudioFile()
+    let second = try makeSilentAudioFile()
+    defer {
+      try? FileManager.default.removeItem(at: first)
+      try? FileManager.default.removeItem(at: second)
+    }
+    var heldDiscovery: CheckedContinuation<Void, Never>?
+    let loader = MediaLoader(audioProcessing: true, loadAudioTrack: { asset in
+      let track = try await asset.loadTracks(withMediaType: .audio).first
+      if asset.url == first {
+        await withCheckedContinuation { heldDiscovery = $0 }
+      }
+      return track
+    }) { src, _ in
+      MediaResolvedUrl(url: src, headers: nil, userAgent: nil)
+    }
+    let spy = MediaLoaderSpy()
+    loader.onEvent = { spy.record($0) }
+    await load(loader, first.absoluteString)
+    let deadline = ContinuousClock.now + .seconds(5)
+    while heldDiscovery == nil, ContinuousClock.now < deadline {
+      try await Task.sleep(for: .milliseconds(10))
+    }
+    let discovery = try #require(heldDiscovery)
+    let oldLoad = loader.playableLoadTask
+    if replace {
+      await load(loader, second.absoluteString)
+      let newLoad = loader.playableLoadTask
+      try await withinTimeLimit { await newLoad?.value }
+    } else {
+      // The outgoing Player's setup teardown cancels loads and drops its asset.
+      loader.cancelAll()
+      loader.clearAsset()
+    }
+    discovery.resume()
+    try await withinTimeLimit { await oldLoad?.value }
+    #expect(spy.preparedItems.count == (replace ? 1 : 0))
+    if replace {
+      #expect((spy.preparedItems.first?.asset as? AVURLAsset)?.url == second)
+    }
+    loader.cancelAll()
+  }
+
+  @Test
+  func omittedProcessingPreparesWithoutDiscoveringAudioTracks() async throws {
+    let url = try makeSilentAudioFile()
+    defer { try? FileManager.default.removeItem(at: url) }
+    let loader = MediaLoader(loadAudioTrack: { _ in
+      Issue.record("ordinary playback must not discover Channel Mode audio tracks")
+      return nil
+    }) { src, _ in
+      MediaResolvedUrl(url: src, headers: nil, userAgent: nil)
+    }
+    let spy = MediaLoaderSpy()
+    loader.onEvent = { event in
+      spy.record(event)
+      if case let .prepared(_, track) = event { #expect(track == nil) }
+    }
+    loader.resolveAndLoad(src: url.absoluteString)
+    let deadline = ContinuousClock.now + .seconds(5)
+    while spy.preparedItems.isEmpty, ContinuousClock.now < deadline {
+      try await Task.sleep(for: .milliseconds(10))
+    }
+    #expect(spy.preparedItems.count == 1)
+    loader.cancelAll()
+  }
+
+  @Test(arguments: [false, true])
+  func audioTrackDiscoveryRequiresProcessingOptIn(enabled: Bool) async throws {
+    let url = try makeSilentAudioFile()
+    defer { try? FileManager.default.removeItem(at: url) }
+    var discoveries = 0
+    let loader = MediaLoader(audioProcessing: enabled, loadAudioTrack: { asset in
+      discoveries += 1
+      return try await asset.loadTracks(withMediaType: .audio).first
+    }) { src, _ in
+      MediaResolvedUrl(url: src, headers: nil, userAgent: nil)
+    }
+    var prepared = false
+    var audioTrack: AVAssetTrack?
+    loader.onEvent = { event in
+      if case let .prepared(item, track) = event {
+        prepared = true
+        audioTrack = track
+        #expect((item.audioMix != nil) == enabled)
+      }
+    }
+    loader.resolveAndLoad(src: url.absoluteString)
+    let deadline = ContinuousClock.now + .seconds(5)
+    while !prepared, ContinuousClock.now < deadline {
+      try await Task.sleep(for: .milliseconds(10))
+    }
+    #expect(prepared)
+    #expect(discoveries == (enabled ? 1 : 0))
+    #expect((audioTrack != nil) == enabled)
+    loader.cancelAll()
+  }
+
   @Test func nonExistentLocalFile_eventuallyCallsRetryableError() async {
     let (loader, spy) = makeLoader()
     await load(loader, "file:///nonexistent/path.mp3")

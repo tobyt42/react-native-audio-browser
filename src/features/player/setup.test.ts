@@ -34,6 +34,7 @@ describe('setupPlayer wire regrouping', () => {
       retry: true,
       playWhenReady: true,
       repeatMode: 'queue',
+      audioProcessing: false,
       autoUpdateNowPlayingMetadata: true,
       nowPlayingMetadataFormatter: undefined,
       options: { capabilities: { favorite: true } }
@@ -93,17 +94,15 @@ describe('setupPlayer wire regrouping', () => {
     })
   })
 
-  it('forwards the web bag as given', async () => {
-    await setupPlayer({ web: { audioProcessing: true } })
+  it.each([undefined, false, true])(
+    'normalizes audioProcessing %s on the shared wire contract',
+    async (audioProcessing) => {
+      await setupPlayer({ audioProcessing })
 
-    expect(payload()).toMatchObject({ web: { audioProcessing: true } })
-  })
-
-  it('omits an empty web bag', async () => {
-    await setupPlayer({ web: { audioProcessing: undefined } })
-
-    expect(payload()).not.toHaveProperty('web')
-  })
+      expect(payload().audioProcessing).toBe(audioProcessing ?? false)
+      expect(payload()).not.toHaveProperty('web')
+    }
+  )
 
   it('omits a platform bag that only carried runtime fields', async () => {
     await setupPlayer({ android: { skipSilence: true } })

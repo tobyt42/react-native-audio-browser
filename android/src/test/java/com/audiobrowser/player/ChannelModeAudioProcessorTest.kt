@@ -6,6 +6,7 @@ import androidx.media3.common.audio.AudioProcessor.AudioFormat
 import com.margelo.nitro.audiobrowser.ChannelMode
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
+import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -33,6 +34,23 @@ class ChannelModeAudioProcessorTest {
       configure(format)
       flush(AudioProcessor.StreamMetadata.DEFAULT)
     }
+
+  @Test
+  fun `stereo preserves all remaining bytes and consumes only the buffer window`() {
+    val processor = configured(ChannelMode.STEREO)
+    val input = ByteBuffer.wrap(byteArrayOf(99, 0, 127, -128, -1, 42, 1, 2, 3, 4, 88))
+    input.position(1)
+    input.limit(10)
+
+    processor.queueInput(input)
+
+    val output = processor.output
+    val bytes = ByteArray(output.remaining())
+    output.get(bytes)
+    assertArrayEquals(byteArrayOf(0, 127, -128, -1, 42, 1, 2, 3, 4), bytes)
+    assertEquals(10, input.position())
+    assertTrue(processor.isActive)
+  }
 
   @Test
   fun `left plays the left channel in both ears`() {

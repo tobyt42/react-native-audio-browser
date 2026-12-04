@@ -112,7 +112,7 @@ export class Player {
   protected _channelMode: ChannelMode = 'stereo'
   /**
    * The Web Audio graph that applies the Channel Mode. Exists only when setup
-   * opted in with `web.audioProcessing`, because it needs CORS from every
+   * opted in with `audioProcessing`, because it needs CORS from every
    * source.
    */
   private channelRouter?: ChannelRouter
@@ -161,7 +161,7 @@ export class Player {
     // shaka only runs in a browser
     if (typeof window === 'undefined') return
     // Re-setup reconfigures: the caller re-applies options/state on top. The
-    // one construction-bound option, `web.audioProcessing`, keeps its first
+    // one construction-bound option, `audioProcessing`, keeps its first
     // value: the element's audio graph cannot be taken down again.
     if (this.hasInitialized === true) return
 
@@ -186,18 +186,24 @@ export class Player {
     // build dom element and attach shaka-player
     const element = document.createElement('audio')
     element.setAttribute('id', 'react-native-audio-browser')
-    const audioProcessing = options.web?.audioProcessing === true
+    const audioProcessing = options.audioProcessing === true
     // Before any load: the element fetches progressive sources itself, and a
     // graph only hears a cross-origin source the element fetched with CORS.
     if (audioProcessing) element.crossOrigin = 'anonymous'
     document.body.appendChild(element)
-    this.element = element
-    if (audioProcessing) {
-      this.channelRouter = new ChannelRouter(element, this._channelMode)
-    }
-
     const player = new shaka.Player()
-    await player.attach(element)
+    try {
+      if (audioProcessing) {
+        this.channelRouter = new ChannelRouter(element, this._channelMode)
+      }
+      await player.attach(element)
+    } catch (error) {
+      this.closeChannelRouter()
+      element.remove()
+      await player.destroy().catch(() => {})
+      throw error
+    }
+    this.element = element
     this.player = player
 
     // Apply the media config's headers to Shaka's requests, as native does to

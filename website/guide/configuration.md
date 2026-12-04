@@ -42,7 +42,8 @@ both platforms. The setup-only fields behave differently on each:
 
 - **Android** reconfigures in place. The fields you pass are merged over the
   previous ones, and the audio engine is only rebuilt when a construction-bound
-  field (buffers, wake mode, …) changed. Two fields are exceptions. Left out,
+  field (buffers, wake mode, …) changed. Three fields are exceptions. Left out,
+  `audioProcessing` disables Channel Mode processing,
   `remoteOutputs` turns the remote outputs off again, and `nowPlaying` turns
   the default mapping back on. A `nowPlaying` formatter stays until another
   function replaces it: passing `true` or leaving it out does not drop it.
@@ -50,8 +51,8 @@ both platforms. The setup-only fields behave differently on each:
   is cleared, and a setup-only field you leave out (`ios.category`,
   `ios.buffer`, `retry`, …) goes back to its default, so pass the full `ios` and
   `retry` set each time.
-- **Web** keeps the `web` options of the first call. A later call does not
-  change them.
+- **Web** keeps `audioProcessing` from the first successful setup. A later
+  setup cannot change it; reset retains it and a fresh instance can differ.
 
 ## `updateOptions`
 
@@ -88,7 +89,7 @@ resets any setup-only field you omit, see [`setupPlayer`](#setupplayer)).
 | `playWhenReady`, `repeatMode` (initial values)                                                               |       ✓       |        —        |
 | `retry`, `keepSessionAliveOnError`, `remoteOutputs`                                                          |       ✓       |        —        |
 | `android` / `ios` audio engine & session (`audioContentType`, `wakeMode`, `category`, …)                     |       ✓       |        —        |
-| `web.audioProcessing`                                                                                        |       ✓       |        —        |
+| `audioProcessing`                                                                                            |       ✓       |        —        |
 
 `remoteOutputs` (Android) turns on the outputs of the system Output Switcher
 beyond the phone's own: `{}` lists media route providers' speakers, and
@@ -181,11 +182,11 @@ It's **setup-only** (a function can't cross `updateOptions`). See
 | `categoryPolicy`                  | `'default'`            | Audio session route-sharing policy (setup-only).                                                                                                                                   |
 | `buffer`                          | `0`                    | Preferred forward buffer in milliseconds; `0` lets AVPlayer choose (setup-only).                                                                                                   |
 
-## Web options (`web`)
+## Audio processing (all platforms)
 
-| Option            | Default | What                                                                                                                                                                                                            |
-| ----------------- | ------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `audioProcessing` | `false` | Route playback through a Web Audio graph, which [Channel Mode](/guide/channel-mode#web) needs. Every source must then send CORS headers, even in `'stereo'`, or it fails to load (setup-only, first call only). |
+| Option            | Default | What                                                                                                                                                                                                                  |
+| ----------------- | ------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `audioProcessing` | `false` | Enable [Channel Mode](/guide/channel-mode) processing. Native reads it on every setup (omission means false); web fixes it on the first successful setup and requires CORS headers from every source, even in stereo. |
 
 ## Reading the current options
 

@@ -24,6 +24,11 @@ struct ChannelModeTapAudioMixTests {
     #expect(try await render(.right) == [0.2, 0.2, 0, 0])
   }
 
+  @Test(arguments: [ChannelMode.left, .right])
+  func disabledProcessingLeavesSelectedChannelsUnchanged(mode: ChannelMode) async throws {
+    #expect(try await render(mode, audioProcessing: false) == levels)
+  }
+
   @Test
   func eachMixGetsAFreshTap() async throws {
     let (_, track) = try await quadTrack()
@@ -41,11 +46,28 @@ struct ChannelModeTapAudioMixTests {
 
   /// Renders the quad source through a mix playing `mode`, returning each output channel's level
   /// at the first frame.
-  private func render(_ mode: ChannelMode) async throws -> [Float] {
+  @MainActor
+  private func render(_ mode: ChannelMode, audioProcessing: Bool = true) async throws -> [Float] {
     let (asset, loadedTrack) = try await quadTrack()
+    let loader = MediaLoader(audioProcessing: audioProcessing) { src, _ in
+      MediaResolvedUrl(url: src, headers: nil, userAgent: nil)
+    }
+    loader.setChannelMode(mode)
+    var prepared: AVPlayerItem?
+    loader.onEvent = { event in
+      if case let .prepared(item, _) = event { prepared = item }
+    }
+    loader.resolveAndLoad(src: asset.url.absoluteString)
+    await loader.mediaResolverTask?.value
+    let pending = loader.playableLoadTask
+    try await withinTimeLimit { await pending?.value }
+    let item = try #require(prepared)
+    // Use the actual prepared mix, rather than constructing a tap independently of loading.
+    nonisolated(unsafe) let mix = item.audioMix
+    defer { loader.cancelAll() }
     // Only the reader's queue touches the track from here on.
     nonisolated(unsafe) let track = loadedTrack
-    return try await Self.offThePool { try Self.firstFrameLevels(asset: asset, track: track, mode: mode) }
+    return try await Self.offThePool { try Self.firstFrameLevels(asset: asset, track: track, mix: mix) }
   }
 
   /// `copyNextSampleBuffer()` blocks until AVFoundation renders the frame. Run on a task, it holds
@@ -63,13 +85,7 @@ struct ChannelModeTapAudioMixTests {
     let description: String
   }
 
-  private static func firstFrameLevels(asset: AVURLAsset, track: AVAssetTrack, mode: ChannelMode) throws -> [Float] {
-    let modeSwitch = ChannelModeSwitch()
-    modeSwitch.mode = mode
-    guard let mix = ChannelModeTap.audioMix(for: track, modeSwitch: modeSwitch) else {
-      throw RenderFailed(description: "no audio mix for the quad track")
-    }
-
+  private static func firstFrameLevels(asset: AVURLAsset, track: AVAssetTrack, mix: AVAudioMix?) throws -> [Float] {
     let reader = try AVAssetReader(asset: asset)
     let output = AVAssetReaderAudioMixOutput(audioTracks: [track], audioSettings: readerSettings)
     output.audioMix = mix
