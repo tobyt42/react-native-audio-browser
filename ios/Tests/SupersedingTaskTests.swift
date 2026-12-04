@@ -84,8 +84,11 @@ struct SupersedingTaskTests {
     await yieldUntil { work.started == 1 }
     task.run(key: "b") { try await work.run() } deliver: { _ in }
     await yieldUntil { work.started == 2 }
-    #expect(work.cancelled == 1)
+    // Starting the replacement does not mean the previous task has finished
+    // handling cancellation; the executor may resume them in either order.
+    await yieldUntil { work.cancelled == 1 }
     task.cancel()
+    await yieldUntil { work.cancelled == 2 }
   }
 
   @Test func aDeliveredKeyIsSkippedUntilCancel() async {
