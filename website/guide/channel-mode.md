@@ -223,7 +223,7 @@ function MixControl() {
 The Mix has the same lifetime as Channel Mode: it survives Track and queue
 changes, stop and reset. A Mix set before setup is reported immediately and
 applies after opted-in setup wherever supported. Remote Outputs (Cast,
-Sonos and AirPlay) play the source unchanged; the stored Mix applies again
+Sonos) and AirPlay play the source unchanged; the stored Mix applies again
 when local playback resumes. The library does not save it across launches,
 and restoring a playback session does not change it. Save it in your app and
 restore it at launch if wanted:
