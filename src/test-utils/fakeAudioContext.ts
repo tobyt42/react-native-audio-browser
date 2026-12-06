@@ -72,7 +72,6 @@ export class FakeAudioParam {
     this.value = value
   }
   cancelScheduledValues(): void {}
-  cancelAndHoldAtTime(): void {}
 }
 
 export class FakeAudioNode {

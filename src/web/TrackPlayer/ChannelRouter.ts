@@ -66,8 +66,7 @@ export class ChannelRouter {
         gain.cancelScheduledValues(time)
         gain.setValueAtTime(weight, time)
       } else {
-        // Hold the in-flight ramp's current value when a slider moves again.
-        gain.cancelAndHoldAtTime(time)
+        // A new target starts from the in-flight automation value.
         gain.setTargetAtTime(weight, time, 0.01)
       }
     }

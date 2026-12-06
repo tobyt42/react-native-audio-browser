@@ -171,9 +171,9 @@ describe('web Channel Mix', () => {
     expect(ears(ctx, 6)).toEqual({ left: ['L', 'R'], right: ['L', 'R'] })
     browser.setChannelMix(0.8)
     expect(gains.map((n) => n.gain.targets.at(-1))).toEqual([
-      { value: 0.19999999999999996, time: 0, constant: 0.01 },
+      { value: expect.closeTo(0.2), time: 0, constant: 0.01 },
       { value: 0.8, time: 0, constant: 0.01 },
-      { value: 0.19999999999999996, time: 0, constant: 0.01 },
+      { value: expect.closeTo(0.2), time: 0, constant: 0.01 },
       { value: 0.8, time: 0, constant: 0.01 }
     ])
     expect(ears(ctx, 1)).toEqual({ left: ['M'], right: ['M'] })

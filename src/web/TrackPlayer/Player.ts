@@ -111,7 +111,7 @@ export class Player {
    */
   protected _channelMix = 0.5
   /**
-   * The Web Audio graph that applies the Channel Mode. Exists only when setup
+   * The Web Audio graph that applies the Channel Mix. Exists only when setup
    * opted in with `audioProcessing`, because it needs CORS from every
    * source.
    */
