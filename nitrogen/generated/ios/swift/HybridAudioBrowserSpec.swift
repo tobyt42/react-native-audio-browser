@@ -100,7 +100,9 @@ public protocol HybridAudioBrowserSpec_protocol: HybridObject {
   func setVolume(level: Double) throws -> Void
   func getVolume() throws -> Double
   func setChannelMode(mode: ChannelMode) throws -> Void
-  func getChannelMode() throws -> ChannelMode
+  func getChannelMode() throws -> ChannelMode?
+  func setChannelMix(mix: Double) throws -> Void
+  func getChannelMix() throws -> Double
   func setRate(rate: Double) throws -> Void
   func getRate() throws -> Double
   func getProgress() throws -> Progress

@@ -171,15 +171,24 @@ final class Player {
     }
   }
 
-  /// The Channel Mode. Held here, not on the engine, so it stays through track and queue changes,
-  /// stop and clear. The engine gets it at init and on each change, and applies it to every item
-  /// that loads and to the current one (ADR 0016).
-  var channelMode: ChannelMode = .stereo {
-    didSet {
-      guard channelMode != oldValue else { return }
-      engine.setChannelMode(channelMode)
-      callbacks?.playerDidChangeChannelMode(ChannelModeChangedEvent(mode: channelMode))
+  /// Kept across track and queue changes, stop and clear; the mode is only a named point.
+  private(set) var channelMix: Double = 0.5
+
+  var channelMode: ChannelMode? {
+    get { ChannelMix.mode(channelMix) }
+    set {
+      guard let newValue else { return }
+      // Named points are always valid.
+      try? setChannelMix(ChannelMix.position(newValue))
     }
+  }
+
+  func setChannelMix(_ mix: Double) throws {
+    let mix = try ChannelMix.normalized(mix)
+    guard mix != channelMix else { return }
+    channelMix = mix
+    engine.setChannelMode(ChannelMix.nearestMode(mix))
+    callbacks?.playerDidChangeChannelMode(ChannelModeChangedEvent(mode: channelMode, mix: mix))
   }
 
   private func pushSkipAvailability() {
@@ -250,7 +259,7 @@ final class Player {
   /// - Parameters:
   ///   - persistenceDefaults: Where the resume snapshot is kept.
   ///   - persistenceSaveInterval: How often the snapshot is saved while the play intent is active.
-  ///   - channelMode: The Channel Mode to start in, handed to the engine without an event: the
+  ///   - channelMix: The Channel Mix to start with, handed to the engine without an event: the
   ///     bridge's, which outlives each Player.
   init(
     engine: any PlayerEngine,
@@ -259,11 +268,11 @@ final class Player {
     sleepTimerScheduler: any SleepTimerScheduling = MainQueueSleepTimerScheduler(),
     persistenceDefaults: UserDefaults = PlaybackPersistence.standardDefaults,
     persistenceSaveInterval: Duration = .seconds(5),
-    channelMode: ChannelMode = .stereo,
+    channelMix: Double = 0.5,
   ) {
     self.engine = engine
-    self.channelMode = channelMode
-    engine.setChannelMode(channelMode)
+    self.channelMix = channelMix
+    engine.setChannelMode(ChannelMix.nearestMode(channelMix))
     self.callbacks = callbacks
     self.retry = retry
     self.scheduler = sleepTimerScheduler
@@ -1252,3 +1261,41 @@ final class Player {
 }
 
 extension Player: TrackSelectionPlayer, NowPlayingSource {}
+
+/// Shared input rules for the Player and the bridge's selection before setup.
+enum ChannelMix {
+  static func normalized(_ mix: Double) throws -> Double {
+    guard !mix.isNaN else {
+      throw NSError(domain: "AudioBrowser", code: 1, userInfo: [NSLocalizedDescriptionKey: "Channel Mix must not be NaN"])
+    }
+    let clamped = min(1, max(0, mix))
+    for point in [0.0, 0.5, 1.0] where clamped >= point - 0.001 && clamped <= point + 0.001 {
+      return point
+    }
+    return clamped
+  }
+
+  static func position(_ mode: ChannelMode) -> Double {
+    switch mode {
+    case .left: 0
+    case .stereo: 0.5
+    case .right: 1
+    }
+  }
+
+  static func mode(_ mix: Double) -> ChannelMode? {
+    switch mix {
+    case 0: .left
+    case 0.5: .stereo
+    case 1: .right
+    default: nil
+    }
+  }
+
+  // Temporary playback mapping until the native crossfade is installed (#55).
+  static func nearestMode(_ mix: Double) -> ChannelMode {
+    if mix <= 0.25 { return .left }
+    if mix >= 0.75 { return .right }
+    return .stereo
+  }
+}

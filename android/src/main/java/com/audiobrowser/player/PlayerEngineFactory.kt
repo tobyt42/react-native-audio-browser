@@ -15,7 +15,6 @@ import com.audiobrowser.model.AudioOffloadOptions
 import com.audiobrowser.model.PlayerSetupOptions
 import com.audiobrowser.util.AndroidAudioContentTypeFactory
 import com.margelo.nitro.audiobrowser.AndroidPlayerWakeMode
-import com.margelo.nitro.audiobrowser.ChannelMode
 import com.margelo.nitro.audiobrowser.MediaRequestConfig
 import com.margelo.nitro.audiobrowser.Track
 import java.io.IOException
@@ -134,15 +133,15 @@ internal fun buildPlayerEngine(
 }
 
 /**
- * The offload preferences for the setup's [setup] in [channelMode]: the one offload rule. Offload
+ * The offload preferences for the setup's [setup] in [channelMix]: the one offload rule. Offload
  * skips the audio processors, so the mixer would never run: offload stays off unless set up and in
  * stereo.
  */
 internal fun offloadPreferences(
   setup: AudioOffloadOptions?,
-  channelMode: ChannelMode,
+  channelMix: Double,
 ): AudioOffloadPreferences =
-  if (setup == null || channelMode != ChannelMode.STEREO) AudioOffloadPreferences.DEFAULT
+  if (setup == null || channelMix != 0.5) AudioOffloadPreferences.DEFAULT
   else
     AudioOffloadPreferences.Builder()
       .setAudioOffloadMode(AudioOffloadPreferences.AUDIO_OFFLOAD_MODE_ENABLED)

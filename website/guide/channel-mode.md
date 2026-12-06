@@ -1,26 +1,51 @@
 ---
-description: 'Play only the left or right channel of a stereo source, in both ears, with setChannelMode, getChannelMode, onChannelModeChanged and useChannelMode.'
+description: 'Blend left and right with Channel Mix, keep the source unchanged at the centre, and follow the setting with getters, hooks and events.'
 ---
 
-# Channel Mode
+# Channel Mode and Channel Mix
 
-**Channel Mode** chooses which stereo channel or channels of the source the
-player plays. A rehearsal track that puts one voice part on the left channel
-and the accompaniment on the right is the typical case: a singer hears only
-their part, or only the rest so they can sing their part over it.
+**Channel Mix** blends the first two source channels. For a rehearsal track
+with one voice part on the left and the accompaniment on the right, a Mix of
+0.3 plays 70% of the part and 30% of the accompaniment, in both ears.
 
-A [`ChannelMode`](/api/features/playback/#channelmode) is one of three values:
+[`setChannelMix`](/api/features/playback/#setchannelmix) takes a number from
+0 (all-left) through 0.5 (the source unchanged) to 1 (all-right).
+[`getChannelMix`](/api/features/playback/#getchannelmix) returns the stored
+value; the initial Mix is 0.5.
 
-| Mode       | What plays                                            |
-| ---------- | ----------------------------------------------------- |
-| `'stereo'` | The source unchanged. The player starts in this mode. |
-| `'left'`   | Only the left channel, in both ears as centred mono.  |
-| `'right'`  | Only the right channel, in both ears as centred mono. |
+```ts
+import { getChannelMix, setChannelMix } from 'react-native-audio-browser'
 
-A mono source plays the same in every mode. A source with more than two
-channels uses its first two as left and right: `'left'` and `'right'` play
-only the chosen one of those two, in both ears, and its other channels are
-silent. `'stereo'` plays it unchanged.
+setChannelMix(0.3)
+getChannelMix() // 0.3
+```
+
+Every position except exactly 0.5 plays the linear crossfade
+`(1 − mix)·L + mix·R` in both ears as centred mono. Its weights add to 1,
+so it cannot clip or exceed the louder input sample. Exactly 0.5 passes the
+source through unchanged, preserving stereo and every source channel.
+**Moving just off the centre jumps to near-mono**; it is not stereo balance
+or panning. Other changes fade across one buffer on native and through a
+short ramp on web. A change into or out of the centre switches at once.
+
+Values outside 0–1 clamp. Values within 0.001 of 0, 0.5 or 1 snap to that
+point, including the boundary. NaN throws without changing the Mix. Setting
+the same normalized value emits no event.
+
+**Channel Mode** names three points on the same stored Mix. Existing
+[`setChannelMode`](/api/features/playback/#setchannelmode) calls keep working:
+
+| Mode       | Mix | What plays                                            |
+| ---------- | --- | ----------------------------------------------------- |
+| `'left'`   | 0   | Only the left channel, in both ears as centred mono.  |
+| `'stereo'` | 0.5 | The source unchanged.                                 |
+| `'right'`  | 1   | Only the right channel, in both ears as centred mono. |
+
+[`getChannelMode`](/api/features/playback/#getchannelmode) and
+[`useChannelMode`](/api/features/playback/#usechannelmode) return `undefined`
+between these points. A mono source plays the same at every Mix. A source
+with more than two channels blends only its first two and silences the rest
+away from the centre.
 
 ## Opt in at setup
 
@@ -31,10 +56,10 @@ Enable processing explicitly on every platform with
 await setupPlayer({ audioProcessing: true })
 ```
 
-The default is `false`. Without opt-in, selecting a mode stores and reports
+The default is `false`. Without opt-in, selecting a Mix stores and reports
 it but playback remains unchanged: no Channel Mode processor, tap, Web Audio
-graph, or extra audio-track discovery is needed. The getter, events and hook
-always describe the selected mode; there is no API for whether it is applied.
+graph, or extra audio-track discovery is needed. The getters, events and hooks
+always describe the stored Mix and its derived mode; there is no API for whether it is applied.
 
 ### Migration
 
@@ -45,20 +70,20 @@ the old field and empty `web` setup bag are removed without an alias.
 Each native setup applies its supplied flag; omitting it on a later setup
 means `false`. Existing setup behavior still applies: Android preserves its
 playback state during reconstruction, while iOS replaces its player and
-clears its queue. The selected mode survives either setup. Web fixes the flag
+clears its queue. The stored Mix survives either setup. Web fixes the flag
 on the first successful setup for that player instance, in either direction.
-Reset retains the flag and selected mode; disposal releases graph resources,
+Reset retains the flag and stored Mix; disposal releases graph resources,
 and a fresh web instance may choose a different value.
 
 ::: warning HLS on iOS
-On iOS, an HLS source (`.m3u8`) ignores Channel Mode and always plays in
-stereo: AVPlayer does not let an app process HLS audio. The mode stays set
+On iOS, an HLS source (`.m3u8`) ignores Channel Mix and always plays in
+stereo: AVPlayer does not let an app process HLS audio. The Mix stays set
 and applies again when a progressive file (mp3, m4a) plays.
 :::
 
 ### Audio formats
 
-The mode applies to audio the device decodes. Audio it does not decode plays
+The Mix applies to audio the device decodes. Audio it does not decode plays
 unchanged:
 
 - **Android:** the player decodes to PCM, and every linear PCM format (8-,
@@ -92,20 +117,20 @@ applies it after opted-in setup when the source/output supports processing.
 
 ## Where it applies
 
-The mode applies only to playback on the device. Android Auto plays on the
+The Mix applies only to playback on the device. Android Auto plays on the
 phone, so the mode applies there too.
 
 A [Remote Output](/guide/audio-output#remote-outputs-android) (Cast, Sonos)
-plays the source unchanged. While one plays, the player keeps the mode and
-`getChannelMode()` still returns it, and it applies again as soon as playback
+plays the source unchanged. While one plays, the player keeps the Mix and
+`getChannelMix()` still returns it, and it applies again as soon as playback
 returns to the phone. No API reports whether the mode currently applies.
 
 ### Audio offload (Android)
 
 Audio offload skips the audio processing that Channel Mode needs. With
-processing enabled, while the mode is `'left'` or `'right'`, the player turns
-[`audioOffload`](/guide/configuration#android-options-android) off. When the mode
-returns to `'stereo'`, the offload preferences from setup apply again. Without
+processing enabled, while the Mix is not exactly 0.5, the player turns
+[`audioOffload`](/guide/configuration#android-options-android) off. When the Mix
+returns to 0.5, the offload preferences from setup apply again. Without
 `audioOffload` in setup, Channel Mode never turns offload on. Disabled
 processing leaves offload policy unchanged for every selected mode.
 
@@ -171,23 +196,39 @@ function ChannelModePicker() {
 
 Outside React, subscribe with
 [`onChannelModeChanged`](/api/features/playback/#onchannelmodechanged). Each
-event is a param object, `{ mode }`:
+event is a param object, `{ mode, mix }`:
 
 ```ts
 import { onChannelModeChanged } from 'react-native-audio-browser'
 
-const unsubscribe = onChannelModeChanged.addListener(({ mode }) => {
-  console.log('Channel Mode is now', mode)
+const unsubscribe = onChannelModeChanged.addListener(({ mode, mix }) => {
+  console.log('Channel Mix is now', mix, 'named mode:', mode)
 })
 ```
 
-## Saving the mode
+## Following and saving the Mix
 
-The library does not save the mode, and restoring a playback session does not
-change it. If your app wants the choice to survive a relaunch, save it
-yourself and set it again at launch:
+[`useChannelMix()`](/api/features/playback/#usechannelmix) returns the stored
+Mix and follows the same `onChannelModeChanged` event as `useChannelMode()`:
+
+```tsx
+import { setChannelMix, useChannelMix } from 'react-native-audio-browser'
+
+function MixControl() {
+  const mix = useChannelMix()
+  return <Slider value={mix} onValueChange={setChannelMix} />
+}
+```
+
+The Mix has the same lifetime as Channel Mode: it survives Track and queue
+changes, stop and reset. A Mix set before setup is reported immediately and
+applies after opted-in setup wherever supported. Remote Outputs (Cast,
+Sonos and AirPlay) play the source unchanged; the stored Mix applies again
+when local playback resumes. The library does not save it across launches,
+and restoring a playback session does not change it. Save it in your app and
+restore it at launch if wanted:
 
 ```ts
-setChannelMode(await loadSavedChannelMode())
+setChannelMix(await loadSavedChannelMix())
 await setupPlayer({ audioProcessing: true })
 ```

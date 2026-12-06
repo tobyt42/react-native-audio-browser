@@ -55,9 +55,9 @@ public class HybridAudioBrowser: HybridAudioBrowserSpec, @unchecked Sendable {
   let browserManager = BrowserManager()
   let browseGate = BrowseGate()
   let trackSelector: TrackSelector
-  /// The Channel Mode the app chose. Kept here, not only on the player, so a mode set before setup
+  /// The Channel Mix the app chose. Kept here, not only on the player, so a Mix set before setup
   /// is reported and reaches the player that setup builds, and a re-setup's new player keeps it.
-  @MainActor var channelMode: ChannelMode = .stereo
+  @MainActor var channelMix: Double = 0.5
   @MainActor private(set) var initialNavigation: Task<Void, Never>?
   @MainActor private(set) lazy var audioSession = AudioSessionController()
   // Player state set before the player exists, by setup options or the setters; last write wins,

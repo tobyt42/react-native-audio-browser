@@ -78,21 +78,30 @@ public extension HybridAudioBrowser {
     onMainActor { Double(engine?.volume ?? 1.0) }
   }
 
-  /// Kept before setup too: the player that setup builds starts in it.
-  func setChannelMode(mode: ChannelMode) throws {
-    onMainActor {
+  /// Kept before setup too: the player that setup builds starts with it.
+  func setChannelMix(mix: Double) throws {
+    let mix = try ChannelMix.normalized(mix)
+    try onMainActor {
       if let player {
-        // The player reports the change, and playerDidChangeChannelMode keeps channelMode with it.
-        player.channelMode = mode
-      } else if mode != channelMode {
-        channelMode = mode
-        onChannelModeChanged(ChannelModeChangedEvent(mode: mode))
+        // The player's event also keeps the bridge's selection current.
+        try player.setChannelMix(mix)
+      } else if mix != channelMix {
+        channelMix = mix
+        onChannelModeChanged(ChannelModeChangedEvent(mode: ChannelMix.mode(mix), mix: mix))
       }
     }
   }
 
-  func getChannelMode() throws -> ChannelMode {
-    onMainActor { channelMode }
+  func getChannelMix() throws -> Double {
+    onMainActor { channelMix }
+  }
+
+  func setChannelMode(mode: ChannelMode) throws {
+    try setChannelMix(mix: ChannelMix.position(mode))
+  }
+
+  func getChannelMode() throws -> ChannelMode? {
+    onMainActor { ChannelMix.mode(channelMix) }
   }
 
   func setRate(rate: Double) throws {

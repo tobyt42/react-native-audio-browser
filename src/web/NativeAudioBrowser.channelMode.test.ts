@@ -24,9 +24,12 @@ const track = (n: number): Track => ({
   title: `T${n}`
 })
 
-function makeBrowser(): { browser: TestBrowser; emitted: ChannelMode[] } {
+function makeBrowser(): {
+  browser: TestBrowser
+  emitted: (ChannelMode | undefined)[]
+} {
   const browser = new TestBrowser()
-  const emitted: ChannelMode[] = []
+  const emitted: (ChannelMode | undefined)[] = []
   browser.onChannelModeChanged = (event) => emitted.push(event.mode)
   return { browser, emitted }
 }
@@ -71,5 +74,76 @@ describe('NativeAudioBrowser channel mode', () => {
 
     expect(browser.getChannelMode()).toBe('left')
     expect(emitted).toEqual(['left'])
+  })
+})
+
+describe('NativeAudioBrowser Channel Mix', () => {
+  it('stores a fractional Mix and reports no named mode', () => {
+    const browser = new NativeAudioBrowser()
+    const events: unknown[] = []
+    browser.onChannelModeChanged = (event) => events.push(event)
+    browser.setChannelMix(0.3)
+    expect(browser.getChannelMix()).toBe(0.3)
+    expect(browser.getChannelMode()).toBeUndefined()
+    expect(events).toEqual([{ mode: undefined, mix: 0.3 }])
+  })
+})
+
+describe('Channel Mix input and lifetime', () => {
+  it.each([
+    [0.0009, 0],
+    [0.001, 0],
+    [0.0011, 0.0011],
+    [0.4989, 0.4989],
+    [0.499, 0.5],
+    [0.501, 0.5],
+    [0.5011, 0.5011],
+    [0.9991, 1],
+    [0.999, 1],
+    [-Infinity, 0],
+    [Infinity, 1],
+    [0.25, 0.25]
+  ])('normalizes %s to %s', (input, expected) => {
+    const browser = new NativeAudioBrowser()
+    browser.setChannelMix(input)
+    expect(browser.getChannelMix()).toBe(expected)
+  })
+  it('rejects NaN without changing or emitting', () => {
+    const browser = new NativeAudioBrowser()
+    const events: unknown[] = []
+    browser.onChannelModeChanged = (event) => events.push(event)
+    expect(() => browser.setChannelMix(NaN)).toThrow()
+    expect(browser.getChannelMix()).toBe(0.5)
+    expect(events).toEqual([])
+  })
+  it('emits only when the normalized Mix changes, through either setter', () => {
+    const browser = new NativeAudioBrowser()
+    const events: unknown[] = []
+    browser.onChannelModeChanged = (event) => events.push(event)
+    browser.setChannelMix(0.3)
+    browser.setChannelMix(0.3)
+    browser.setChannelMix(0.4)
+    browser.setChannelMode('left')
+    browser.setChannelMix(-1)
+    browser.setChannelMode('stereo')
+    browser.setChannelMix(0.5005)
+    expect(events).toEqual([
+      { mode: undefined, mix: 0.3 },
+      { mode: undefined, mix: 0.4 },
+      { mode: 'left', mix: 0 },
+      { mode: 'stereo', mix: 0.5 }
+    ])
+  })
+  it('keeps a fractional Mix through Track, queue, stop and reset', () => {
+    const browser = new TestBrowser()
+    browser.setChannelMix(0.3)
+    browser.setQueue([track(1), track(2)])
+    browser.skipToNext()
+    browser.setQueue([track(3)])
+    browser.stop()
+    browser.reset()
+    expect(browser.getChannelMix()).toBe(0.3)
+    expect(browser.getChannelMode()).toBeUndefined()
+    expect(new NativeAudioBrowser().getChannelMix()).toBe(0.5)
   })
 })
