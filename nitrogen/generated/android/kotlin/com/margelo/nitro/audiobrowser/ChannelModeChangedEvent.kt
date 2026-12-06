@@ -20,7 +20,10 @@ import java.util.Objects
 data class ChannelModeChangedEvent(
   @DoNotStrip
   @Keep
-  val mode: ChannelMode
+  val mode: ChannelMode?,
+  @DoNotStrip
+  @Keep
+  val mix: Double
 ) {
   /* primary constructor */
 
@@ -28,11 +31,13 @@ data class ChannelModeChangedEvent(
     if (this === other) return true
     if (other !is ChannelModeChangedEvent) return false
     return Objects.deepEquals(this.mode, other.mode)
+      && Objects.deepEquals(this.mix, other.mix)
   }
 
   override fun hashCode(): Int {
     return arrayOf<Any?>(
-      mode
+      mode,
+      mix
     ).contentDeepHashCode()
   }
 
@@ -44,8 +49,8 @@ data class ChannelModeChangedEvent(
     @Keep
     @Suppress("unused")
     @JvmStatic
-    private fun fromCpp(mode: ChannelMode): ChannelModeChangedEvent {
-      return ChannelModeChangedEvent(mode)
+    private fun fromCpp(mode: ChannelMode?, mix: Double): ChannelModeChangedEvent {
+      return ChannelModeChangedEvent(mode, mix)
     }
   }
 }

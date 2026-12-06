@@ -1827,14 +1827,43 @@ open class HybridAudioBrowserSpec_cxx {
   }
   
   @inline(__always)
-  public final func getChannelMode() -> bridge.Result_ChannelMode_ {
+  public final func getChannelMode() -> bridge.Result_std__optional_ChannelMode__ {
     do {
       let __result = try self.__implementation.getChannelMode()
-      let __resultCpp = __result
-      return bridge.create_Result_ChannelMode_(__resultCpp)
+      let __resultCpp = { () -> bridge.std__optional_ChannelMode_ in
+        if let __unwrappedValue = __result {
+          return bridge.create_std__optional_ChannelMode_(__unwrappedValue)
+        } else {
+          return .init()
+        }
+      }()
+      return bridge.create_Result_std__optional_ChannelMode__(__resultCpp)
     } catch (let __error) {
       let __exceptionPtr = __error.toCpp()
-      return bridge.create_Result_ChannelMode_(__exceptionPtr)
+      return bridge.create_Result_std__optional_ChannelMode__(__exceptionPtr)
+    }
+  }
+  
+  @inline(__always)
+  public final func setChannelMix(mix: Double) -> bridge.Result_void_ {
+    do {
+      try self.__implementation.setChannelMix(mix: mix)
+      return bridge.create_Result_void_()
+    } catch (let __error) {
+      let __exceptionPtr = __error.toCpp()
+      return bridge.create_Result_void_(__exceptionPtr)
+    }
+  }
+  
+  @inline(__always)
+  public final func getChannelMix() -> bridge.Result_double_ {
+    do {
+      let __result = try self.__implementation.getChannelMix()
+      let __resultCpp = __result
+      return bridge.create_Result_double_(__resultCpp)
+    } catch (let __error) {
+      let __exceptionPtr = __error.toCpp()
+      return bridge.create_Result_double_(__exceptionPtr)
     }
   }
   

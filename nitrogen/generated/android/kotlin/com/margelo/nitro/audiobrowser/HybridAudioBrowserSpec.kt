@@ -949,7 +949,15 @@ abstract class HybridAudioBrowserSpec: HybridObject() {
   
   @DoNotStrip
   @Keep
-  abstract fun getChannelMode(): ChannelMode
+  abstract fun getChannelMode(): ChannelMode?
+  
+  @DoNotStrip
+  @Keep
+  abstract fun setChannelMix(mix: Double): Unit
+  
+  @DoNotStrip
+  @Keep
+  abstract fun getChannelMix(): Double
   
   @DoNotStrip
   @Keep

@@ -340,7 +340,9 @@ namespace margelo::nitro::audiobrowser {
       virtual void setVolume(double level) = 0;
       virtual double getVolume() = 0;
       virtual void setChannelMode(ChannelMode mode) = 0;
-      virtual ChannelMode getChannelMode() = 0;
+      virtual std::optional<ChannelMode> getChannelMode() = 0;
+      virtual void setChannelMix(double mix) = 0;
+      virtual double getChannelMix() = 0;
       virtual void setRate(double rate) = 0;
       virtual double getRate() = 0;
       virtual Progress getProgress() = 0;

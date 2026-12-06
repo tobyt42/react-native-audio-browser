@@ -16,7 +16,9 @@ export type ChannelMode = 'stereo' | 'left' | 'right'
 /** Event data for when the channel mode changes. */
 export interface ChannelModeChangedEvent {
   /** The new channel mode */
-  mode: ChannelMode
+  mode: ChannelMode | undefined
+  /** The stored Channel Mix, from 0 (left) through 0.5 (unchanged) to 1 (right). */
+  mix: number
 }
 
 // MARK: - Getters
@@ -25,7 +27,7 @@ export interface ChannelModeChangedEvent {
  * Gets the selected channel mode, even when processing is unavailable.
  * `'stereo'` until it is set.
  */
-export function getChannelMode(): ChannelMode {
+export function getChannelMode(): ChannelMode | undefined {
   return nativeBrowser.getChannelMode()
 }
 
@@ -62,6 +64,28 @@ export const onChannelModeChanged =
  * Hook that returns the current channel mode and updates when it changes.
  * @returns The current channel mode
  */
-export function useChannelMode(): ChannelMode {
+export function useChannelMode(): ChannelMode | undefined {
   return useNativeUpdatedValue(getChannelMode, onChannelModeChanged, 'mode')
+}
+
+/** Gets the stored Channel Mix, even when processing cannot apply it. Defaults to 0.5. */
+export function getChannelMix(): number {
+  return nativeBrowser.getChannelMix()
+}
+
+/**
+ * Sets the Channel Mix: 0 is all-left, 0.5 is the source unchanged, and 1 is
+ * all-right. Other positions play (1 − mix)·L + mix·R in both ears. NaN throws;
+ * values outside 0–1 clamp, and values within 0.001 of 0, 0.5 or 1 snap there.
+ * The Mix survives track and queue changes, stop and reset, including a set
+ * before setup. It is not saved across launches. Processing requires
+ * `setupPlayer({ audioProcessing: true })` and a supported source/output.
+ */
+export function setChannelMix(mix: number): void {
+  nativeBrowser.setChannelMix(mix)
+}
+
+/** Follows the stored Mix through the same event as useChannelMode. */
+export function useChannelMix(): number {
+  return useNativeUpdatedValue(getChannelMix, onChannelModeChanged, 'mix')
 }

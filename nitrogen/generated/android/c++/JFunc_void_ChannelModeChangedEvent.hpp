@@ -15,6 +15,7 @@
 #include <NitroModules/JNICallable.hpp>
 #include "JChannelModeChangedEvent.hpp"
 #include "ChannelMode.hpp"
+#include <optional>
 #include "JChannelMode.hpp"
 
 namespace margelo::nitro::audiobrowser {
