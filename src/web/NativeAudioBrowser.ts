@@ -1,5 +1,4 @@
 import type {
-  ChannelMode,
   ChannelModeChangedEvent,
   PlaybackErrorEvent,
   PlaybackError,
@@ -987,10 +986,14 @@ export class NativeAudioBrowser
     }
   }
 
-  override setChannelMode(mode: ChannelMode): void {
-    if (mode === this.getChannelMode()) return
-    super.setChannelMode(mode)
-    this.onChannelModeChanged({ mode })
+  override setChannelMix(mix: number): void {
+    const previous = this.getChannelMix()
+    super.setChannelMix(mix)
+    if (previous === this.getChannelMix()) return
+    this.onChannelModeChanged({
+      mode: this.getChannelMode(),
+      mix: this.getChannelMix()
+    })
   }
 
   getShuffleEnabled(): boolean {

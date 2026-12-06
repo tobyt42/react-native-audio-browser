@@ -13,9 +13,9 @@ import { useNativeUpdatedValue } from '../../utils/useNativeUpdatedValue'
  */
 export type ChannelMode = 'stereo' | 'left' | 'right'
 
-/** Event data for when the channel mode changes. */
+/** Event data for a change to the stored Channel Mix. */
 export interface ChannelModeChangedEvent {
-  /** The new channel mode */
+  /** The named point, or undefined between 0, 0.5 and 1. */
   mode: ChannelMode | undefined
   /** The stored Channel Mix, from 0 (left) through 0.5 (unchanged) to 1 (right). */
   mix: number
@@ -25,7 +25,7 @@ export interface ChannelModeChangedEvent {
 
 /**
  * Gets the selected channel mode, even when processing is unavailable.
- * `'stereo'` until it is set.
+ * `'stereo'` initially; undefined when the Mix is between the named points.
  */
 export function getChannelMode(): ChannelMode | undefined {
   return nativeBrowser.getChannelMode()
@@ -34,7 +34,8 @@ export function getChannelMode(): ChannelMode | undefined {
 // MARK: - Setters
 
 /**
- * Sets the channel mode. It stays through track and queue changes, stop and
+ * Sets the Channel Mix to the named point: left = 0, stereo = 0.5, right = 1.
+ * It stays through track and queue changes, stop and
  * reset. A mode set before `setupPlayer` is kept, reported and applied once
  * the player is set up with `audioProcessing: true`, where supported. The library does not save it: an app that wants it to
  * survive a relaunch sets it again itself.
@@ -49,7 +50,7 @@ export function setChannelMode(mode: ChannelMode): void {
 // MARK: - Event Callbacks
 
 /**
- * Emits each time the channel mode changes. Subscribe with
+ * Emits { mode, mix } each time the stored Channel Mix changes. Subscribe with
  * `onChannelModeChanged.addListener(cb)`, which returns an unsubscribe
  * function.
  */
