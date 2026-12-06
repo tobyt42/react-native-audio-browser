@@ -28,11 +28,3 @@ internal fun channelModeAt(mix: Double): ChannelMode? =
     1.0 -> ChannelMode.RIGHT
     else -> null
   }
-
-/** Temporary native rendering until the processor accepts continuous Mixes. Ties go to an end. */
-internal fun nearestChannelMode(mix: Double): ChannelMode =
-  when {
-    mix <= 0.25 -> ChannelMode.LEFT
-    mix >= 0.75 -> ChannelMode.RIGHT
-    else -> ChannelMode.STEREO
-  }

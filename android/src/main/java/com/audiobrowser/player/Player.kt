@@ -35,7 +35,6 @@ import com.audiobrowser.model.AudioOffloadOptions
 import com.audiobrowser.model.PlayerSetupOptions
 import com.audiobrowser.model.PlayerUpdateOptions
 import com.audiobrowser.model.RetryPolicy
-import com.audiobrowser.nearestChannelMode
 import com.audiobrowser.normalizeChannelMix
 import com.audiobrowser.remote.RemoteOutputsController
 import com.audiobrowser.remote.RemotePlayback
@@ -623,7 +622,7 @@ internal constructor(
    * [localEngine]: a remote never hears it.
    */
   private fun applyChannelMode(audioOffload: AudioOffloadOptions?) {
-    channelMixer?.mode = nearestChannelMode(channelMix)
+    channelMixer?.mix = channelMix
     applyOffloadPreferences(
       exoPlayer,
       offloadPreferences(audioOffload, if (channelMixer == null) 0.5 else channelMix),

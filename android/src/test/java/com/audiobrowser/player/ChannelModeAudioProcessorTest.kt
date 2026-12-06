@@ -3,6 +3,7 @@ package com.audiobrowser.player
 import androidx.media3.common.C
 import androidx.media3.common.audio.AudioProcessor
 import androidx.media3.common.audio.AudioProcessor.AudioFormat
+import com.audiobrowser.channelMix
 import com.margelo.nitro.audiobrowser.ChannelMode
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
@@ -12,7 +13,7 @@ import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
-/** What the processor does to interleaved 16-bit PCM in each Channel Mode. */
+/** What the processor does to interleaved 16-bit PCM at each Channel Mix. */
 class ChannelModeAudioProcessorTest {
   private val stereo = AudioFormat(44_100, 2, C.ENCODING_PCM_16BIT)
 
@@ -30,7 +31,7 @@ class ChannelModeAudioProcessorTest {
 
   private fun configured(mode: ChannelMode, format: AudioFormat = stereo) =
     ChannelModeAudioProcessor().apply {
-      this.mode = mode
+      this.mix = mode.channelMix()
       configure(format)
       flush(AudioProcessor.StreamMetadata.DEFAULT)
     }
@@ -50,6 +51,38 @@ class ChannelModeAudioProcessorTest {
     assertArrayEquals(byteArrayOf(0, 127, -128, -1, 42, 1, 2, 3, 4), bytes)
     assertEquals(10, input.position())
     assertTrue(processor.isActive)
+  }
+
+  @Test
+  fun `an intermediate mix crossfades both sides into both ears`() {
+    val processor = configured(ChannelMode.STEREO)
+    processor.mix = 0.3
+
+    assertEquals(listOf<Short>(10, 10, 90, 90), process(processor, stereoFrames).toList())
+  }
+
+  @Test
+  fun `an intermediate mix keeps full-scale samples within the source range`() {
+    val processor = configured(ChannelMode.STEREO)
+    processor.mix = 0.3
+
+    assertEquals(
+      listOf<Short>(32767, 32767, -32768, -32768, 13106, 13106, -13107, -13107),
+      process(processor, shortArrayOf(32767, 32767, -32768, -32768, 32767, -32768, -32768, 32767))
+        .toList(),
+    )
+  }
+
+  @Test
+  fun `an intermediate mix crossfades only the first two channels and silences the rest`() {
+    val quad = AudioFormat(44_100, 4, C.ENCODING_PCM_16BIT)
+    val processor = configured(ChannelMode.STEREO, quad)
+    processor.mix = 0.3
+
+    assertEquals(
+      listOf<Short>(10, 10, 0, 0, 90, 90, 0, 0),
+      process(processor, shortArrayOf(100, -200, 32767, -32768, 300, -400, 10, 20)).toList(),
+    )
   }
 
   @Test
@@ -97,9 +130,59 @@ class ChannelModeAudioProcessorTest {
     assertTrue(processor.isActive)
     assertEquals(listOf<Short>(100, -200, 300, -400), process(processor, stereoFrames).toList())
 
-    processor.mode = ChannelMode.LEFT
+    processor.mix = 0.0
 
     assertEquals(listOf<Short>(100, 100, 300, 300), process(processor, stereoFrames).toList())
+  }
+
+  @Test
+  fun `a change between off-centre mixes ramps across one buffer then stays at the target`() {
+    val processor = configured(ChannelMode.LEFT)
+    val frames = shortArrayOf(1000, -1000, 1000, -1000, 1000, -1000, 1000, -1000)
+    process(processor, frames)
+    processor.mix = 1.0
+
+    assertEquals(
+      listOf<Short>(1000, 1000, 333, 333, -333, -333, -1000, -1000),
+      process(processor, frames).toList(),
+    )
+    assertEquals(
+      listOf<Short>(-1000, -1000, -1000, -1000, -1000, -1000, -1000, -1000),
+      process(processor, frames).toList(),
+    )
+  }
+
+  @Test
+  fun `changes into and out of the exact centre switch immediately`() {
+    val processor = configured(ChannelMode.LEFT)
+    process(processor, stereoFrames)
+    processor.mix = 0.5
+
+    assertEquals(stereoFrames.toList(), process(processor, stereoFrames).toList())
+
+    processor.mix = 0.3
+
+    assertEquals(listOf<Short>(10, 10, 90, 90), process(processor, stereoFrames).toList())
+  }
+
+  @Test
+  fun `a single-frame change reaches the target without carrying a ramp into the next buffer`() {
+    val processor = configured(ChannelMode.LEFT)
+    process(processor, stereoFrames)
+    processor.mix = 1.0
+
+    assertEquals(listOf<Short>(-200, -200), process(processor, shortArrayOf(100, -200)).toList())
+    assertEquals(listOf<Short>(-200, -200, -400, -400), process(processor, stereoFrames).toList())
+  }
+
+  @Test
+  fun `empty buffers do not consume a pending ramp`() {
+    val processor = configured(ChannelMode.LEFT)
+    process(processor, stereoFrames)
+    processor.mix = 1.0
+    process(processor, shortArrayOf())
+
+    assertEquals(listOf<Short>(100, 100, -400, -400), process(processor, stereoFrames).toList())
   }
 
   @Test
