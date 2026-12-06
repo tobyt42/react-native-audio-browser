@@ -232,8 +232,8 @@ final class AVPlayerEngine: PlayerEngine {
     }
   }
 
-  func setChannelMode(_ mode: ChannelMode) {
-    mediaLoader.setChannelMode(mode)
+  func setChannelMix(_ mix: Double) {
+    mediaLoader.setChannelMix(mix)
   }
 
   func setPlaybackBoundary(at seconds: Double?, identifier: Int) {
