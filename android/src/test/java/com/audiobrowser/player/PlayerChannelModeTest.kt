@@ -2,6 +2,7 @@ package com.audiobrowser.player
 
 import com.audiobrowser.Callbacks
 import com.audiobrowser.TestFixtures
+import com.audiobrowser.channelMix
 import com.audiobrowser.model.PlayerSetupOptions
 import com.margelo.nitro.audiobrowser.ChannelMode
 import com.margelo.nitro.audiobrowser.ChannelModeChangedEvent
@@ -105,7 +106,7 @@ class PlayerChannelModeTest {
       assertEquals(5_000, engine.currentPosition)
       assertTrue(engine.playWhenReady)
       assertEquals(ChannelMode.RIGHT, player.channelMode)
-      if (setup.audioProcessing) assertEquals(ChannelMode.RIGHT, mixer.mode)
+      if (setup.audioProcessing) assertEquals(1.0, mixer.mix, 0.0)
     }
     assertEquals(2, mixers.size)
     assertEquals(listOf(ChannelMode.RIGHT), emitted())
@@ -202,17 +203,11 @@ class PlayerChannelModeTest {
   }
 
   @Test
-  fun `intermediate mixes temporarily render the nearest named point with ties at the ends`() {
+  fun `intermediate mixes reach the local engine unchanged`() {
     player.setup(PlayerSetupOptions(audioProcessing = true))
-    for ((mix, expected) in
-      listOf(
-        0.25 to ChannelMode.LEFT,
-        0.3 to ChannelMode.STEREO,
-        0.7 to ChannelMode.STEREO,
-        0.75 to ChannelMode.RIGHT,
-      )) {
+    for (mix in listOf(0.25, 0.3, 0.7, 0.75)) {
       player.channelMix = mix
-      assertEquals(expected, mixer.mode)
+      assertEquals(mix, mixer.mix, 0.0)
       assertEquals(null, player.channelMode)
     }
   }
@@ -261,7 +256,7 @@ class PlayerChannelModeTest {
     player.setup(PlayerSetupOptions(audioProcessing = true))
     for (mode in listOf(ChannelMode.LEFT, ChannelMode.RIGHT, ChannelMode.STEREO)) {
       player.channelMode = mode
-      assertEquals(mode, mixer.mode)
+      assertEquals(mode.channelMix(), mixer.mix, 0.0)
     }
   }
 
@@ -274,7 +269,7 @@ class PlayerChannelModeTest {
     player.setup(PlayerSetupOptions(audioProcessing = true, maxBuffer = 120_000.0))
 
     assertNotSame(before, mixer)
-    assertEquals(ChannelMode.LEFT, mixer.mode)
+    assertEquals(0.0, mixer.mix, 0.0)
   }
 
   @Test
@@ -288,6 +283,6 @@ class PlayerChannelModeTest {
     player.stop()
     shadowOf(player.context.mainLooper).idle()
 
-    assertEquals(ChannelMode.LEFT, mixer.mode)
+    assertEquals(0.0, mixer.mix, 0.0)
   }
 }
