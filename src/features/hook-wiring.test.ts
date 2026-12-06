@@ -47,7 +47,7 @@ const { useTimedMetadata } = await import('./metadata')
 const { useNowPlaying } = await import('./nowPlaying')
 const { useOutput } = await import('./output')
 const { useOptions } = await import('./player/options')
-const { useChannelMode } = await import('./playback/channelMode')
+const { useChannelMode, useChannelMix } = await import('./playback/channelMode')
 const { usePlayingState } = await import('./playback/playing')
 const { usePlayWhenReady } = await import('./playback/playWhenReady')
 const { useProgress } = await import('./playback/progress')
@@ -204,8 +204,15 @@ const wirings: Wiring[] = [
     name: 'useChannelMode',
     hook: useChannelMode,
     slot: 'onChannelModeChanged',
-    event: { mode: 'left' },
+    event: { mode: 'left', mix: 0 },
     expected: 'left'
+  },
+  {
+    name: 'useChannelMix',
+    hook: useChannelMix,
+    slot: 'onChannelModeChanged',
+    event: { mode: undefined, mix: 0.3 },
+    expected: 0.3
   },
   {
     name: 'useRepeatMode',
@@ -246,7 +253,8 @@ describe('hook wiring table', () => {
   it('covers every delegating hook exactly once', () => {
     const names = wirings.map((w) => w.name)
     expect(new Set(names).size).toBe(names.length)
-    expect(new Set(wirings.map((w) => w.slot)).size).toBe(wirings.length)
+    // Channel Mode and Channel Mix deliberately share one native callback.
+    expect(new Set(wirings.map((w) => w.slot)).size).toBe(wirings.length - 1)
   })
 })
 

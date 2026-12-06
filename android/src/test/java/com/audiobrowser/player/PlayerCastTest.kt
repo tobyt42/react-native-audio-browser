@@ -78,7 +78,7 @@ class PlayerCastTest {
     idleUntil("local") { player.localEngine.isActive }
 
     assertEquals(ChannelMode.LEFT, player.channelMode)
-    assertEquals(ChannelMode.LEFT, mixers.last().mode)
+    assertEquals(0.0, mixers.last().mix, 0.0)
   }
 
   @Test

@@ -27,12 +27,15 @@ import com.audiobrowser.browser.resolveArtworkUrl
 import com.audiobrowser.browser.resolveMediaUrl
 import com.audiobrowser.browser.unattributedArtworkSource
 import com.audiobrowser.cast.createCastRemote
+import com.audiobrowser.channelMix
+import com.audiobrowser.channelModeAt
 import com.audiobrowser.extension.NumberExt.Companion.toSeconds
 import com.audiobrowser.extension.identity
 import com.audiobrowser.model.AudioOffloadOptions
 import com.audiobrowser.model.PlayerSetupOptions
 import com.audiobrowser.model.PlayerUpdateOptions
 import com.audiobrowser.model.RetryPolicy
+import com.audiobrowser.normalizeChannelMix
 import com.audiobrowser.remote.RemoteOutputsController
 import com.audiobrowser.remote.RemotePlayback
 import com.audiobrowser.remote.RemoteUrls
@@ -51,6 +54,7 @@ import com.audiobrowser.util.awaitOrTimeout
 import com.audiobrowser.util.isAutomotive
 import com.margelo.nitro.audiobrowser.AppKilledPlaybackBehavior
 import com.margelo.nitro.audiobrowser.ChannelMode
+import com.margelo.nitro.audiobrowser.ChannelModeChangedEvent
 import com.margelo.nitro.audiobrowser.FavoriteChangedEvent
 import com.margelo.nitro.audiobrowser.GateEvent
 import com.margelo.nitro.audiobrowser.GateReason
@@ -585,19 +589,26 @@ internal constructor(
     }
 
   /**
-   * The Channel Mode. A field of the Player rather than the engine, so it stays through track and
+   * The Channel Mix. A field of the Player rather than the engine, so it stays through track and
    * queue changes, stop, reset and engine rebuilds. It applies in the local engine's sink only: a
    * remote output plays the source unchanged, and the phone's engine applies it again on return.
-   * With audio processing enabled, offload skips the sink's processors, so a mode other than stereo
-   * turns it off; stereo brings back the setup's offload preferences. Without processing, selection
-   * affects neither audio nor offload.
+   * With audio processing enabled, offload skips the sink's processors, so a Mix off the centre
+   * turns it off; the exact centre brings back the setup's offload preferences. Without processing,
+   * selection affects neither audio nor offload.
    */
-  var channelMode: ChannelMode = ChannelMode.STEREO
+  var channelMix: Double = 0.5
     set(value) {
-      if (field == value) return
-      field = value
+      val mix = normalizeChannelMix(value)
+      if (field == mix) return
+      field = mix
       engineOptions?.let { applyChannelMode(it.audioOffload) }
-      callbacks?.onChannelModeChanged(value)
+      callbacks?.onChannelModeChanged(ChannelModeChangedEvent(channelMode, mix))
+    }
+
+  var channelMode: ChannelMode?
+    get() = channelModeAt(channelMix)
+    set(value) {
+      channelMix = requireNotNull(value).channelMix()
     }
 
   /**
@@ -606,18 +617,15 @@ internal constructor(
   private var channelMixer: ChannelMixer? = null
 
   /**
-   * Hands [channelMode] to the local engine: its mixer, then its offload preferences from the
+   * Hands [channelMix] to the local engine: its mixer, then its offload preferences from the
    * setup's [audioOffload], so the mixer is ready when the renderer comes back in PCM. Not gated on
    * [localEngine]: a remote never hears it.
    */
   private fun applyChannelMode(audioOffload: AudioOffloadOptions?) {
-    channelMixer?.mode = channelMode
+    channelMixer?.mix = channelMix
     applyOffloadPreferences(
       exoPlayer,
-      offloadPreferences(
-        audioOffload,
-        if (channelMixer == null) ChannelMode.STEREO else channelMode,
-      ),
+      offloadPreferences(audioOffload, if (channelMixer == null) 0.5 else channelMix),
     )
   }
 

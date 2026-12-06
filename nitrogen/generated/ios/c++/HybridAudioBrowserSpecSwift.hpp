@@ -987,8 +987,22 @@ namespace margelo::nitro::audiobrowser {
         std::rethrow_exception(__result.error());
       }
     }
-    inline ChannelMode getChannelMode() override {
+    inline std::optional<ChannelMode> getChannelMode() override {
       auto __result = _swiftPart.getChannelMode();
+      if (__result.hasError()) [[unlikely]] {
+        std::rethrow_exception(__result.error());
+      }
+      auto __value = std::move(__result.value());
+      return __value;
+    }
+    inline void setChannelMix(double mix) override {
+      auto __result = _swiftPart.setChannelMix(std::forward<decltype(mix)>(mix));
+      if (__result.hasError()) [[unlikely]] {
+        std::rethrow_exception(__result.error());
+      }
+    }
+    inline double getChannelMix() override {
+      auto __result = _swiftPart.getChannelMix();
       if (__result.hasError()) [[unlikely]] {
         std::rethrow_exception(__result.error());
       }

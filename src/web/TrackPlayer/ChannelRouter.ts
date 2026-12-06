@@ -1,30 +1,10 @@
-import type { ChannelMode } from '../../features'
-
 /**
- * Applies the Channel Mode on web by routing the audio element through a Web
- * Audio graph. `'stereo'` plays the source unchanged, every channel of it:
- *
- *   element → source → destination
- *
- * `'left'` and `'right'` play one channel centred:
- *
- *   element → source → first two → up-mix → splitter(2) → merger(2) → destination
- *
- * Created once per element, because a browser allows one
- * `MediaElementAudioSourceNode` per element and the element has no direct
- * output once it exists. Each mode change rewires the source's, the
- * splitter's and the merger's outputs, so no stage of the other route stays
- * connected.
- *
- * The two gain nodes before the splitter shape the source into the
- * splitter's two channels, using the Web Audio channel mixing rules:
- *
- * - "first two" (`clamped-max`, 2, `discrete`) keeps a mono or stereo source
- *   as it is and drops every channel past the first two of a wider one, so a
- *   5.1 source gives its front left or right, not a speaker down-mix.
- * - "up-mix" (`explicit`, 2, `speakers`) copies a mono source to both
- *   channels, so a mono source plays the same in every mode, and leaves two
- *   channels as they are.
+ * Applies Channel Mix through four gains: each of the first two source
+ * channels feeds both output channels. A discrete first-two stage drops
+ * further channels; speaker up-mixing copies mono into both inputs.
+ * Exactly 0.5 uses a direct path, preserving all source channels unchanged.
+ * The context lives for the element's lifetime: a media element cannot
+ * regain direct output after becoming a Web Audio source.
  */
 export class ChannelRouter {
   private readonly context: AudioContext
@@ -33,7 +13,10 @@ export class ChannelRouter {
   private readonly splitter: ChannelSplitterNode
   private readonly merger: ChannelMergerNode
 
-  constructor(element: HTMLMediaElement, mode: ChannelMode) {
+  private readonly gains: GainNode[]
+  private mix: number | undefined
+
+  constructor(element: HTMLMediaElement, mix: number) {
     const context = new AudioContext()
     const source = context.createMediaElementSource(element)
     const firstTwo = context.createGain()
@@ -52,23 +35,42 @@ export class ChannelRouter {
     this.context = context
     this.source = source
     this.firstTwo = firstTwo
-    this.setMode(mode)
+    this.gains = Array.from({ length: 4 }, (_, index) => {
+      const gain = context.createGain()
+      this.splitter.connect(gain, index % 2)
+      gain.connect(this.merger, 0, Math.floor(index / 2))
+      return gain
+    })
+    this.setMix(mix)
   }
 
-  /** Rewires the graph at once; the next render quantum hears it. */
-  setMode(mode: ChannelMode): void {
-    this.source.disconnect()
-    this.splitter.disconnect()
-    this.merger.disconnect()
-    if (mode === 'stereo') {
-      this.source.connect(this.context.destination)
-      return
+  /** Changes within the blend ramp; transitions to or from the centre switch at once. */
+  setMix(mix: number): void {
+    if (mix === this.mix) return
+    const immediate = this.mix === undefined || this.mix === 0.5 || mix === 0.5
+    if (immediate) {
+      this.source.disconnect()
+      this.merger.disconnect()
+      if (mix === 0.5) {
+        this.source.connect(this.context.destination)
+      } else {
+        this.source.connect(this.firstTwo)
+        this.merger.connect(this.context.destination)
+      }
     }
-    const channel = mode === 'left' ? 0 : 1
-    this.source.connect(this.firstTwo)
-    this.splitter.connect(this.merger, channel, 0)
-    this.splitter.connect(this.merger, channel, 1)
-    this.merger.connect(this.context.destination)
+    const time = this.context.currentTime
+    for (const [index, node] of this.gains.entries()) {
+      const weight = index % 2 === 0 ? 1 - mix : mix
+      const gain = node.gain
+      if (immediate) {
+        gain.cancelScheduledValues(time)
+        gain.setValueAtTime(weight, time)
+      } else {
+        // A new target starts from the in-flight automation value.
+        gain.setTargetAtTime(weight, time, 0.01)
+      }
+    }
+    this.mix = mix
   }
 
   /**

@@ -61,11 +61,11 @@ final class MockPlayerEngine: PlayerEngine {
   var stopObservingItemCount = 0
   var recreateCount = 0
 
-  /// The Channel Mode the engine held at each load, in order: the mode that load plays.
-  var loadChannelModes: [ChannelMode] = []
+  /// The Channel Mix the engine held at each load, in order.
+  var loadChannelMixes: [Double] = []
   func resolveAndLoad(src: String, track _: Track, shortStartBuffer: Bool) {
     resolveAndLoadCalls.append(src)
-    loadChannelModes.append(channelMode)
+    loadChannelMixes.append(channelMix)
     shortStartBufferRequests.append(shortStartBuffer)
   }
 
@@ -130,12 +130,12 @@ final class MockPlayerEngine: PlayerEngine {
   }
 
   func setRate(_ rate: Float, playing: Bool) { rates.append((rate, playing)) }
-  /// The mode the engine plays: what the last `setChannelMode` gave it.
-  private(set) var channelMode: ChannelMode = .stereo
-  var channelModeCalls: [ChannelMode] = []
-  func setChannelMode(_ mode: ChannelMode) {
-    channelMode = mode
-    channelModeCalls.append(mode)
+  /// The Mix the engine plays: what the last `setChannelMix` gave it.
+  private(set) var channelMix = 0.5
+  var channelMixCalls: [Double] = []
+  func setChannelMix(_ mix: Double) {
+    channelMix = mix
+    channelMixCalls.append(mix)
   }
 
   private var seeksInFlight: [@MainActor (Bool) -> Void] = []
@@ -235,7 +235,7 @@ func makePlayer(
   let player = Player(
     engine: engine, retry: retry, sleepTimerScheduler: sleepTimerScheduler,
     persistenceDefaults: UserDefaults(suiteName: "PlayerTests")!, persistenceSaveInterval: saveInterval,
-    channelMode: channelMode,
+    channelMix: ChannelMix.position(channelMode),
   )
   // The Player reports its play intent to the loop from here on, starting from none.
   retry.playIntentChanged(false)

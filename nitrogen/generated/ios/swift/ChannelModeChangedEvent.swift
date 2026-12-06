@@ -18,12 +18,23 @@ public extension ChannelModeChangedEvent {
   /**
    * Create a new instance of `ChannelModeChangedEvent`.
    */
-  init(mode: ChannelMode) {
-    self.init(mode)
+  init(mode: ChannelMode?, mix: Double) {
+    self.init({ () -> bridge.std__optional_ChannelMode_ in
+      if let __unwrappedValue = mode {
+        return bridge.create_std__optional_ChannelMode_(__unwrappedValue)
+      } else {
+        return .init()
+      }
+    }(), mix)
   }
 
   @inline(__always)
-  var mode: ChannelMode {
-    return self.__mode
+  var mode: ChannelMode? {
+    return self.__mode.value
+  }
+  
+  @inline(__always)
+  var mix: Double {
+    return self.__mix
   }
 }

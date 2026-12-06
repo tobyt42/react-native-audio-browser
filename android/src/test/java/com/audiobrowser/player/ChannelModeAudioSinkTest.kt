@@ -8,7 +8,6 @@ import androidx.media3.common.audio.AudioProcessor.AudioFormat
 import androidx.media3.common.audio.BaseAudioProcessor
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.exoplayer.audio.AudioSink
-import com.margelo.nitro.audiobrowser.ChannelMode
 import java.nio.ByteBuffer
 import org.junit.Assert.assertEquals
 import org.junit.Test
@@ -28,7 +27,7 @@ import org.robolectric.annotation.Config
 class ChannelModeAudioSinkTest {
   /** Records the format the sink configures it with. */
   private class RecordingMixer : BaseAudioProcessor(), ChannelMixer {
-    override var mode: ChannelMode = ChannelMode.STEREO
+    override var mix: Double = 0.5
     var configuredWith: AudioFormat? = null
 
     override fun onConfigure(inputAudioFormat: AudioFormat): AudioFormat {
