@@ -92,9 +92,14 @@ describe('NativeAudioBrowser Channel Mix', () => {
 describe('Channel Mix input and lifetime', () => {
   it.each([
     [0.0009, 0],
+    [0.001, 0],
+    [0.0011, 0.0011],
+    [0.4989, 0.4989],
     [0.499, 0.5],
     [0.501, 0.5],
+    [0.5011, 0.5011],
     [0.9991, 1],
+    [0.999, 1],
     [-Infinity, 0],
     [Infinity, 1],
     [0.25, 0.25]
@@ -117,12 +122,14 @@ describe('Channel Mix input and lifetime', () => {
     browser.onChannelModeChanged = (event) => events.push(event)
     browser.setChannelMix(0.3)
     browser.setChannelMix(0.3)
+    browser.setChannelMix(0.4)
     browser.setChannelMode('left')
     browser.setChannelMix(-1)
     browser.setChannelMode('stereo')
     browser.setChannelMix(0.5005)
     expect(events).toEqual([
       { mode: undefined, mix: 0.3 },
+      { mode: undefined, mix: 0.4 },
       { mode: 'left', mix: 0 },
       { mode: 'stereo', mix: 0.5 }
     ])
