@@ -206,7 +206,7 @@ struct AsyncLoadingTests {
         MediaResolvedUrl(url: src, headers: nil, userAgent: nil)
       }
       // Player hands its retained selection to each replacement engine before loading.
-      loader.setChannelMode(.left)
+      loader.setChannelMix(0)
       loader.onEvent = { event in
         if case let .prepared(item, _) = event { preparedItems.append(item) }
       }
@@ -231,7 +231,7 @@ struct AsyncLoadingTests {
     let spy = MediaLoaderSpy()
     loader.onEvent = { spy.record($0) }
     for mode: ChannelMode in [.stereo, .left] {
-      loader.setChannelMode(mode)
+      loader.setChannelMix(ChannelMix.position(mode))
       await load(loader, url.absoluteString)
       let pending = loader.playableLoadTask
       try await withinTimeLimit { await pending?.value }
@@ -240,7 +240,7 @@ struct AsyncLoadingTests {
     let first = try #require(spy.preparedItems.first?.audioMix?.inputParameters.first?.audioTapProcessor)
     let second = try #require(spy.preparedItems.last?.audioMix?.inputParameters.first?.audioTapProcessor)
     #expect(first !== second)
-    loader.setChannelMode(.stereo)
+    loader.setChannelMix(0.5)
     #expect(spy.preparedItems.first?.audioMix?.inputParameters.first?.audioTapProcessor === first)
     loader.cancelAll()
   }

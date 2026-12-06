@@ -104,13 +104,13 @@ struct PlayerChannelModeTests {
 
     #expect(player.channelMix == 0.8)
     #expect(player.channelMode == nil)
-    #expect(engine.loadChannelModes == [.right])
+    #expect(engine.loadChannelMixes == [0.8])
     #expect(callbacks.channelModeChanges.isEmpty)
     #expect(makePlayer().channelMix == 0.5)
   }
 
   @Test @MainActor
-  func intermediateChangesKeepPlaybackPositionAndUseTheNearestNamedPoint() throws {
+  func intermediateChangesReachTheEngineWithoutChangingPlaybackPosition() throws {
     let engine = MockPlayerEngine()
     let (player, _) = makeSubject(engine: engine)
     try player.setQueue([a])
@@ -121,7 +121,7 @@ struct PlayerChannelModeTests {
       try player.setChannelMix(mix)
     }
 
-    #expect(engine.channelModeCalls == [.stereo, .left, .stereo, .right, .right])
+    #expect(engine.channelMixCalls == [0.5, 0.25, 0.3, 0.75, 0.8])
     #expect(engine.resolveAndLoadCalls == loads)
     #expect(engine.seekCalls == seeks)
     #expect(engine.recreateCount == rebuilds)
@@ -196,7 +196,7 @@ struct PlayerChannelModeTests {
     player.channelMode = .right
 
     // The first is the starting mode, handed over at init.
-    #expect(engine.channelModeCalls == [.stereo, .left, .right])
+    #expect(engine.channelMixCalls == [0.5, 0, 1])
   }
 
   @Test @MainActor
@@ -228,7 +228,7 @@ struct PlayerChannelModeTests {
     try player.setQueue([a])
 
     #expect(player.channelMode == .right)
-    #expect(engine.loadChannelModes == [.right])
+    #expect(engine.loadChannelMixes == [1])
     #expect(callbacks.channelModeChanges.isEmpty)
   }
 
@@ -246,7 +246,7 @@ struct PlayerChannelModeTests {
 
     #expect(engine.recreateCount == 1)
     #expect(engine.resolveAndLoadCalls == [a.src, b.src, b.src])
-    #expect(engine.loadChannelModes == [.left, .left, .right])
+    #expect(engine.loadChannelMixes == [0, 0, 1])
   }
 
   /// The bridge's destroy clears the Player before it releases the engine. The tap rides the item,
@@ -264,6 +264,6 @@ struct PlayerChannelModeTests {
     #expect(!engine.hasItem)
     try player.setQueue([b])
     #expect(engine.resolveAndLoadCalls == [a.src, b.src])
-    #expect(engine.loadChannelModes == [.left, .left])
+    #expect(engine.loadChannelMixes == [0, 0])
   }
 }

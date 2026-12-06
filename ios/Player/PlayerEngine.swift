@@ -89,9 +89,9 @@ enum EngineEvent {
   /// Stages `rate` for the next play; applies it now only when `playing`, since a nonzero
   /// AVPlayer rate starts playback.
   func setRate(_ rate: Float, playing: Bool)
-  /// Plays `mode` from now on: on the current item, on every item already prepared, and on every
+  /// Plays `mix` from now on: on the current item, on every item already prepared, and on every
   /// item that loads after, until the next call.
-  func setChannelMode(_ mode: ChannelMode)
+  func setChannelMix(_ mix: Double)
   /// Seeks exactly, with no tolerance; `completion` gets false when the seek was interrupted.
   func seek(to seconds: Double, completion: @escaping @MainActor (Bool) -> Void)
   /// Replaces the current position boundary, or disarms it when nil.
