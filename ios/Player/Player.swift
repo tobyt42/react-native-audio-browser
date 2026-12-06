@@ -187,7 +187,7 @@ final class Player {
     let mix = try ChannelMix.normalized(mix)
     guard mix != channelMix else { return }
     channelMix = mix
-    engine.setChannelMode(ChannelMix.nearestMode(mix))
+    engine.setChannelMix(mix)
     callbacks?.playerDidChangeChannelMode(ChannelModeChangedEvent(mode: channelMode, mix: mix))
   }
 
@@ -272,7 +272,7 @@ final class Player {
   ) {
     self.engine = engine
     self.channelMix = channelMix
-    engine.setChannelMode(ChannelMix.nearestMode(channelMix))
+    engine.setChannelMix(channelMix)
     self.callbacks = callbacks
     self.retry = retry
     self.scheduler = sleepTimerScheduler
@@ -1290,12 +1290,5 @@ enum ChannelMix {
     case 1: .right
     default: nil
     }
-  }
-
-  // Temporary playback mapping until the native crossfade is installed (#55).
-  static func nearestMode(_ mix: Double) -> ChannelMode {
-    if mix <= 0.25 { return .left }
-    if mix >= 0.75 { return .right }
-    return .stereo
   }
 }

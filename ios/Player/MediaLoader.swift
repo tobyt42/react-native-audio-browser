@@ -61,8 +61,8 @@ final class MediaLoader {
 
   // MARK: - Public API
 
-  func setChannelMode(_ mode: ChannelMode) {
-    channelModeSwitch?.mode = mode
+  func setChannelMix(_ mix: Double) {
+    channelModeSwitch?.mix = mix
   }
 
   /// Resolves `src` and loads the result, reporting through `onEvent`. Cancels a resolve in
