@@ -235,7 +235,7 @@ func makePlayer(
   let player = Player(
     engine: engine, retry: retry, sleepTimerScheduler: sleepTimerScheduler,
     persistenceDefaults: UserDefaults(suiteName: "PlayerTests")!, persistenceSaveInterval: saveInterval,
-    channelMode: channelMode,
+    channelMix: ChannelMix.position(channelMode),
   )
   // The Player reports its play intent to the loop from here on, starting from none.
   retry.playIntentChanged(false)
