@@ -5,7 +5,6 @@ import androidx.media3.common.audio.AudioProcessor
 import androidx.media3.common.audio.AudioProcessor.AudioFormat
 import com.margelo.nitro.audiobrowser.ChannelMode
 import java.nio.ByteBuffer
-import java.nio.ByteOrder
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -14,21 +13,16 @@ import org.junit.Test
 
 /** What the processor does to interleaved 16-bit PCM in each Channel Mode. */
 class ChannelModeAudioProcessorTest {
-  private val stereo = AudioFormat(44_100, 2, C.ENCODING_PCM_16BIT)
-
   /** Two frames: left 100/300, right -200/-400. */
   private val stereoFrames = shortArrayOf(100, -200, 300, -400)
 
   private fun process(processor: AudioProcessor, samples: ShortArray): ShortArray {
-    val input = ByteBuffer.allocateDirect(samples.size * 2).order(ByteOrder.nativeOrder())
-    samples.forEach { input.putShort(it) }
-    input.flip()
-    processor.queueInput(input)
+    processor.queueInput(pcm16(*samples))
     val output = processor.output
     return ShortArray(output.remaining() / 2) { output.short }
   }
 
-  private fun configured(mode: ChannelMode, format: AudioFormat = stereo) =
+  private fun configured(mode: ChannelMode, format: AudioFormat = stereo16) =
     ChannelModeAudioProcessor().apply {
       this.mode = mode
       configure(format)

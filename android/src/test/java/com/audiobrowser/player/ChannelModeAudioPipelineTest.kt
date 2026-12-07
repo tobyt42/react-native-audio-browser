@@ -25,11 +25,9 @@ import org.junit.Test
  */
 @OptIn(UnstableApi::class)
 class ChannelModeAudioPipelineTest {
-  private val stereo = AudioFormat(44_100, 2, C.ENCODING_PCM_16BIT)
-
   private fun pipeline(
     vararg processors: AudioProcessor,
-    format: AudioFormat = stereo,
+    format: AudioFormat = stereo16,
   ): AudioProcessingPipeline =
     AudioProcessingPipeline(ImmutableList.copyOf(processors)).apply {
       configure(format)
@@ -39,13 +37,17 @@ class ChannelModeAudioPipelineTest {
   private fun mixer(mode: ChannelMode = ChannelMode.STEREO) =
     ChannelModeAudioProcessor().apply { this.mode = mode }
 
-  private fun direct(vararg bytes: Byte): ByteBuffer =
-    ByteBuffer.allocateDirect(bytes.size).order(ByteOrder.nativeOrder()).put(bytes).flip()
-      as ByteBuffer
-
-  private fun shorts(vararg samples: Short): ByteBuffer {
-    val buffer = ByteBuffer.allocateDirect(samples.size * 2).order(ByteOrder.nativeOrder())
-    samples.forEach { buffer.putShort(it) }
+  /**
+   * Little-endian 24-bit PCM whose top two bytes carry [samples]; the low byte is noise the sink's
+   * 16-bit converter drops.
+   */
+  private fun pcm24(vararg samples: Short): ByteBuffer {
+    val buffer = ByteBuffer.allocateDirect(samples.size * 3).order(ByteOrder.LITTLE_ENDIAN)
+    samples.forEach {
+      buffer.put(0x7F)
+      buffer.put((it.toInt() and 0xFF).toByte())
+      buffer.put((it.toInt() shr 8).toByte())
+    }
     return buffer.flip() as ByteBuffer
   }
 
@@ -61,32 +63,38 @@ class ChannelModeAudioPipelineTest {
     }
   }
 
-  private fun ByteArray.toShorts(): List<Short> {
-    val buffer = ByteBuffer.wrap(this).order(ByteOrder.nativeOrder())
-    return List(size / 2) { buffer.short }
-  }
-
   @Test
   fun `stereo survives the sink asking for output before the first buffer`() {
     val pipeline = pipeline(mixer())
 
     assertFalse(pipeline.output.hasRemaining())
 
-    val input = direct(1, 2, 3, 4)
+    val input = byteBuffer(1, 2, 3, 4)
     pipeline.queueInput(input)
     assertArrayEquals(byteArrayOf(1, 2, 3, 4), drain(pipeline))
     assertFalse(input.hasRemaining())
   }
 
   @Test
-  fun `every mode survives an empty buffer from an idle processor ahead of it`() {
-    // 24-bit input makes the sink's converter active ahead of the mixer. Until the converter has
-    // output, the pipeline feeds the mixer the shared empty buffer.
-    val pcm24 = AudioFormat(44_100, 2, C.ENCODING_PCM_24BIT)
-    for (mode in ChannelMode.entries) {
-      val pipeline = pipeline(ToInt16PcmAudioProcessor(), mixer(mode), format = pcm24)
-
+  fun `every mode plays 24-bit audio behind the sink's 16-bit converter`() {
+    // 24-bit input makes the converter active ahead of the mixer. Until the converter has output,
+    // the pipeline feeds the mixer the shared empty buffer.
+    val pcm24Stereo = AudioFormat(44_100, 2, C.ENCODING_PCM_24BIT)
+    val expected =
+      mapOf(
+        ChannelMode.STEREO to listOf<Short>(100, -200, 300, -400),
+        ChannelMode.LEFT to listOf<Short>(100, 100, 300, 300),
+        ChannelMode.RIGHT to listOf<Short>(-200, -200, -400, -400),
+      )
+    for ((mode, samples) in expected) {
+      val pipeline = pipeline(ToInt16PcmAudioProcessor(), mixer(mode), format = pcm24Stereo)
       assertFalse("$mode", pipeline.output.hasRemaining())
+
+      val input = pcm24(100, -200, 300, -400)
+      pipeline.queueInput(input)
+
+      assertEquals("$mode", samples, drain(pipeline).toShorts())
+      assertFalse("$mode", input.hasRemaining())
     }
   }
 
@@ -95,7 +103,7 @@ class ChannelModeAudioPipelineTest {
     val pipeline = pipeline(mixer())
 
     // A window that is not the whole backing buffer, then an odd tail.
-    val first = direct(9, 9, 10, 20, 30, 40, 50, 60, 70, 80, 9)
+    val first = byteBuffer(9, 9, 10, 20, 30, 40, 50, 60, 70, 80, 9)
     first.position(2)
     first.limit(10)
     pipeline.queueInput(first)
@@ -107,7 +115,7 @@ class ChannelModeAudioPipelineTest {
     assertArrayEquals(byteArrayOf(10, 20, 30), head)
 
     // While output is pending, the pipeline must not take new input.
-    val second = direct(-1, -2, -3, -4)
+    val second = byteBuffer(-1, -2, -3, -4)
     pipeline.queueInput(second)
     assertEquals(4, second.remaining())
 
@@ -123,21 +131,20 @@ class ChannelModeAudioPipelineTest {
 
   @Test
   fun `stereo keeps working after a flush and after a reset`() {
-    val processor = mixer()
-    val pipeline = pipeline(processor)
-    pipeline.queueInput(direct(1, 2, 3, 4))
+    val pipeline = pipeline(mixer())
+    pipeline.queueInput(byteBuffer(1, 2, 3, 4))
     pipeline.flush(AudioProcessor.StreamMetadata.DEFAULT)
 
     assertFalse(pipeline.output.hasRemaining())
-    pipeline.queueInput(direct(5, 6, 7, 8))
+    pipeline.queueInput(byteBuffer(5, 6, 7, 8))
     assertArrayEquals(byteArrayOf(5, 6, 7, 8), drain(pipeline))
 
     pipeline.reset()
-    pipeline.configure(stereo)
+    pipeline.configure(stereo16)
     pipeline.flush(AudioProcessor.StreamMetadata.DEFAULT)
 
     assertFalse(pipeline.output.hasRemaining())
-    pipeline.queueInput(direct(11, 12, 13, 14))
+    pipeline.queueInput(byteBuffer(11, 12, 13, 14))
     assertArrayEquals(byteArrayOf(11, 12, 13, 14), drain(pipeline))
   }
 
@@ -147,19 +154,47 @@ class ChannelModeAudioPipelineTest {
     val pipeline = pipeline(processor)
     assertFalse(pipeline.output.hasRemaining())
 
-    pipeline.queueInput(shorts(100, -200, 300, -400))
+    pipeline.queueInput(pcm16(100, -200, 300, -400))
     assertEquals(listOf<Short>(100, -200, 300, -400), drain(pipeline).toShorts())
 
     processor.mode = ChannelMode.LEFT
-    pipeline.queueInput(shorts(100, -200, 300, -400))
+    pipeline.queueInput(pcm16(100, -200, 300, -400))
     assertEquals(listOf<Short>(100, 100, 300, 300), drain(pipeline).toShorts())
 
     processor.mode = ChannelMode.RIGHT
-    pipeline.queueInput(shorts(100, -200, 300, -400))
+    pipeline.queueInput(pcm16(100, -200, 300, -400))
     assertEquals(listOf<Short>(-200, -200, -400, -400), drain(pipeline).toShorts())
 
     processor.mode = ChannelMode.STEREO
-    pipeline.queueInput(shorts(1, 2))
+    pipeline.queueInput(pcm16(1, 2))
     assertEquals(listOf<Short>(1, 2), drain(pipeline).toShorts())
+  }
+
+  @Test
+  fun `a source with more than two channels plays only the chosen one of its first two`() {
+    val quad = AudioFormat(44_100, 4, C.ENCODING_PCM_16BIT)
+    val expected =
+      mapOf(
+        ChannelMode.STEREO to listOf<Short>(1, 2, 3, 4, 5, 6, 7, 8),
+        ChannelMode.LEFT to listOf<Short>(1, 1, 0, 0, 5, 5, 0, 0),
+        ChannelMode.RIGHT to listOf<Short>(2, 2, 0, 0, 6, 6, 0, 0),
+      )
+    for ((mode, samples) in expected) {
+      val pipeline = pipeline(mixer(mode), format = quad)
+      assertFalse("$mode", pipeline.output.hasRemaining())
+
+      pipeline.queueInput(pcm16(1, 2, 3, 4, 5, 6, 7, 8))
+
+      assertEquals("$mode", samples, drain(pipeline).toShorts())
+    }
+  }
+
+  @Test
+  fun `a mono source leaves the pipeline idle so the sink plays it unprocessed`() {
+    val mono = AudioFormat(44_100, 1, C.ENCODING_PCM_16BIT)
+
+    for (mode in ChannelMode.entries) {
+      assertFalse("$mode", pipeline(mixer(mode), format = mono).isOperational)
+    }
   }
 }
