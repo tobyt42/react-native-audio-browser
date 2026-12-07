@@ -40,6 +40,10 @@ internal class ChannelModeAudioProcessor : BaseAudioProcessor(), ChannelMixer {
     else AudioFormat.NOT_SET
 
   override fun queueInput(inputBuffer: ByteBuffer) {
+    // The pipeline queues the shared EMPTY_BUFFER whenever nothing is ready upstream, including on
+    // the sink's first getOutput(). Until the first real buffer, replaceOutputBuffer(0) returns
+    // that same EMPTY_BUFFER, so the STEREO bulk copy would put a buffer into itself and throw.
+    if (!inputBuffer.hasRemaining()) return
     val frameSize = inputAudioFormat.bytesPerFrame
     val output = replaceOutputBuffer(inputBuffer.remaining())
     // Read once per buffer: the Player writes it on main while this runs on the playback thread.
