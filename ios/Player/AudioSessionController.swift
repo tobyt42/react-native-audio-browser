@@ -118,7 +118,9 @@ final class AudioSessionController {
       guard let self, !recordingSession.active, player?.playWhenReady == false else { return }
       releaseWork = nil
       activationQueue.async {
-        try? AVAudioSession.sharedInstance().setActive(false, options: .notifyOthersOnDeactivation)
+        RecordingSessionLease.withoutActiveCapture {
+          try? AVAudioSession.sharedInstance().setActive(false, options: .notifyOthersOnDeactivation)
+        }
       }
     }
     releaseWork = release

@@ -3,10 +3,28 @@ import Foundation
 // Notification delivery and the host's read both run synchronously on the main queue.
 private struct CaptureSnapshotResponse: @unchecked Sendable { let values: NSMutableDictionary }
 
+private final class RecordingCaptureActivity: @unchecked Sendable {
+  private let lock = NSLock()
+  private var active = false
+
+  func set(_ active: Bool) {
+    lock.lock()
+    defer { lock.unlock() }
+    self.active = active
+  }
+
+  func withoutCapture(_ release: () -> Void) {
+    lock.lock()
+    defer { lock.unlock() }
+    if !active { release() }
+  }
+}
+
 /// Native capture ownership, independent of JavaScript timers and mounted screens.
 @MainActor
 @objc(RNABRecordingSessionLease)
 public final class RecordingSessionLease: NSObject {
+  private nonisolated static let activity = RecordingCaptureActivity()
   private static var current = (active: false, linked: false)
   static let sessionNotification = Notification.Name("AudioBrowserRecordingSession")
   static let playbackNotification = Notification.Name("AudioBrowserRecordingPlayback")
@@ -27,6 +45,7 @@ public final class RecordingSessionLease: NSObject {
       let active = notification.userInfo?["active"] as? Bool ?? false
       let linked = notification.userInfo?["linked"] as? Bool ?? false
       MainActor.assumeIsolated {
+        Self.activity.set(active)
         Self.current = (active, active && linked)
         self?.set(active: active, linked: linked)
       }
@@ -45,6 +64,11 @@ public final class RecordingSessionLease: NSObject {
 
   deinit {
     observers.forEach(NotificationCenter.default.removeObserver)
+  }
+
+  /// Serializes a queued session release with the host claiming capture, before it activates input.
+  nonisolated static func withoutActiveCapture(_ release: () -> Void) {
+    activity.withoutCapture(release)
   }
 
   func set(active: Bool, linked: Bool) {
