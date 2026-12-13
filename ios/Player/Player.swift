@@ -17,7 +17,7 @@ final class Player {
   let engine: any PlayerEngine
   weak var callbacks: PlayerCallbacks?
 
-  let recordingSession = RecordingSessionLease()
+  let recordingSession: RecordingSessionLease
   private var suspendedRecordingLoop: LoopRange?
   let queue = QueueManager()
   let retry: RetryLoop
@@ -262,7 +262,9 @@ final class Player {
     persistenceDefaults: UserDefaults = PlaybackPersistence.standardDefaults,
     persistenceSaveInterval: Duration = .seconds(5),
     channelMode: ChannelMode = .stereo,
+    recordingCenter: NotificationCenter = .default,
   ) {
+    recordingSession = RecordingSessionLease(center: recordingCenter)
     self.engine = engine
     self.channelMode = channelMode
     engine.setChannelMode(channelMode)
@@ -281,7 +283,17 @@ final class Player {
     self.persistenceSaveInterval = persistenceSaveInterval
     recordingSession.snapshot = { [weak self] in
       guard let self else { return [:] }
-      return ["startPositionSeconds": currentTime, "playbackSpeed": Double(rate), "playing": playWhenReady ? 1 : 0]
+      return ["startPositionSeconds": currentTime, "playbackSpeed": Double(rate), "playing": captureIsPlaying ? 1.0 : 0.0,
+              "nativeTrackID": currentTrack?.id ?? "", "state": state.stringValue,
+              "volume": Double(engine.volume), "localOutput": engine.isAirPlayRoute ? 0.0 : 1.0,
+              "positionClock": "player"]
+    }
+    recordingSession.applyVolume = { [weak self] id, volume, expected in
+      guard let self, !id.isEmpty, currentTrack?.id == id, volume.isFinite, (0 ... 1).contains(volume),
+            !engine.isAirPlayRoute || expected != nil else { return false }
+      if let expected, !expected.isFinite || abs(Double(engine.volume) - expected) > 0.000001 { return false }
+      engine.volume = Float(volume)
+      return true
     }
     recordingSession.onChange = { [weak self] wasLinked in
       guard let self else { return }
@@ -335,6 +347,7 @@ final class Player {
   func transition(_ event: PlaybackEvent) {
     guard let newState = nextPlaybackState(from: state, on: event) else { return }
     let oldState = state
+    captureOutputPlaying = newState == .playing
     errorStatus = errorStatus.after(event: event, from: oldState, to: newState)
     guard newState != oldState else {
       publish()
@@ -365,13 +378,19 @@ final class Player {
   }
 
   private var published = Published()
+  private var captureOutputPlaying = false
+  private var captureIsPlaying: Bool { playWhenReady && captureOutputPlaying && state == .playing }
+
+  private func publishRecordingPlayback() {
+    recordingSession.playback(captureIsPlaying ? "playing" : "paused")
+  }
 
   /// Emits what changed since the last publish, in order: the play intent, the playing state,
   /// the playback (state and error), the terminal error, the active play intent. The one place
   /// these leave the Player, so each goes out once per change, with the audio-session and
   /// now-playing effects it drives.
   private func publish() {
-    recordingSession.playback(playWhenReady ? "playing" : "paused")
+    publishRecordingPlayback()
     let playing = playingState
     let now = Published(
       state: state, errorStatus: errorStatus, playWhenReady: playWhenReady,
@@ -1118,8 +1137,10 @@ final class Player {
       guard isLikely, engine.hasItem, !beginDeferredSeek() else { return }
       bufferBecameSufficient()
     case let .timeControlStatus(status, waitingForNoItem):
+      captureOutputPlaying = status == .playing
       recoverIfAirPlayStalled(transitioningTo: status, waitingForNoItem: waitingForNoItem)
       timeControlStatusDidChange(status)
+      publishRecordingPlayback()
     case .audioDidStart:
       if !awaitingItem { transition(.audioFrameDecoded) }
     case let .playedToEnd(position):

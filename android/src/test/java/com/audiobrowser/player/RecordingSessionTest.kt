@@ -74,6 +74,50 @@ class RecordingSessionTest {
   }
 
   @Test
+  fun `native snapshots expose queue changes and conditional gain without taking a capture lease`() {
+    player.setup(PlayerSetupOptions())
+    player.setQueue(
+      arrayOf(TestFixtures.track(id = "expected"), TestFixtures.track(id = "switched"))
+    )
+    val before = RecordingSessionLease.playbackSnapshot()!!
+    assertEquals("expected", before["nativeTrackID"])
+    assertFalse(player.recordingSession.active)
+    assertTrue(RecordingSessionLease.setPlaybackVolume("expected", 0.4, null))
+    assertEquals(0.4, player.exoPlayer.volume.toDouble(), 0.000001)
+    player.exoPlayer.volume = 0.7f
+    assertFalse(RecordingSessionLease.setPlaybackVolume("expected", 1.0, 0.4))
+    assertEquals(0.7, player.exoPlayer.volume.toDouble(), 0.000001)
+    player.forwardingPlayer.seekToNextMediaItem()
+    assertFalse(RecordingSessionLease.setPlaybackVolume("expected", 1.0, 0.7))
+    assertTrue(RecordingSessionLease.setPlaybackVolume("switched", 1.0, 0.7))
+    assertEquals(1f, player.exoPlayer.volume)
+    player.recordingSession.set(active = true, linked = true)
+    val actual = RecordingSessionLease.captureSnapshot()!!
+    assertEquals("switched", actual["nativeTrackID"])
+    assertNotEquals(before["nativeTrackID"], actual["nativeTrackID"])
+    assertEquals("presentation", actual["positionClock"])
+  }
+
+  @Test
+  fun `replaced players cannot supply native snapshots or gain commands`() {
+    player.setup(PlayerSetupOptions())
+    player.setQueue(arrayOf(TestFixtures.track(id = "retired")))
+    val replacement = Player(app)
+    try {
+      replacement.setup(PlayerSetupOptions())
+      replacement.setQueue(arrayOf(TestFixtures.track(id = "current")))
+      assertEquals("current", RecordingSessionLease.playbackSnapshot()!!["nativeTrackID"])
+      assertFalse(RecordingSessionLease.setPlaybackVolume("retired", 0.2, null))
+      player.destroy()
+      assertTrue(RecordingSessionLease.setPlaybackVolume("current", 0.4, null))
+      assertEquals(0.4, replacement.exoPlayer.volume.toDouble(), 0.000001)
+    } finally {
+      replacement.destroy()
+    }
+    assertNull(RecordingSessionLease.playbackSnapshot())
+  }
+
+  @Test
   fun `presentation timing uses the actual system timestamp and handles wraparound`() {
     player.setup(PlayerSetupOptions())
     assertEquals(

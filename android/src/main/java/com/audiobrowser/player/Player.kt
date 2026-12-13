@@ -72,8 +72,10 @@ import com.margelo.nitro.audiobrowser.SearchParams
 import com.margelo.nitro.audiobrowser.Track
 import java.io.File
 import java.io.IOException
+import java.util.Locale
 import java.util.concurrent.TimeUnit
 import kotlin.coroutines.CoroutineContext
+import kotlin.math.abs
 import kotlin.time.Duration.Companion.seconds
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
@@ -122,13 +124,44 @@ internal constructor(
   private var options = PlayerUpdateOptions()
   private val mainHandler = Handler(Looper.getMainLooper())
   internal val recordingSession =
-    RecordingSessionLease(context, ::recordingSessionChanged) {
-      mapOf(
-        "startPositionSeconds" to position / 1000.0,
-        "playbackSpeed" to playbackSpeed.toDouble(),
-        "playing" to if (shouldPlayWhenReady) 1.0 else 0.0,
-      )
-    }
+    RecordingSessionLease(
+      context,
+      ::recordingSessionChanged,
+      snapshot = {
+        if (!::sessionPlayer.isInitialized) emptyMap()
+        else
+          mapOf(
+            "startPositionSeconds" to position / 1000.0,
+            "playbackSpeed" to playbackSpeed.toDouble(),
+            "playing" to if (sessionPlayer.isPlaying && !retryMasksPlaying) 1.0 else 0.0,
+            "nativeTrackID" to (currentTrack?.id ?: ""),
+            "state" to playbackState.name.lowercase(Locale.ROOT),
+            "volume" to exoPlayer.volume.toDouble(),
+            "localOutput" to if (localEngine.isActive) 1.0 else 0.0,
+            "positionClock" to "presentation",
+          )
+      },
+      applyVolume = { id, volume, expected ->
+        if (
+          !::sessionPlayer.isInitialized ||
+            id.isEmpty() ||
+            currentTrack?.id != id ||
+            !volume.isFinite() ||
+            volume !in 0.0..1.0 ||
+            (!localEngine.isActive && expected == null)
+        )
+          false
+        else if (
+          expected != null &&
+            (!expected.isFinite() || abs(exoPlayer.volume.toDouble() - expected) > 0.000001)
+        )
+          false
+        else {
+          exoPlayer.volume = volume.toFloat()
+          true
+        }
+      },
+    )
   private var recordingLoop: LoopRange? = null
 
   private fun recordingSessionChanged(wasLinked: Boolean, linked: Boolean) {
@@ -546,7 +579,14 @@ internal constructor(
    * Re-derives [playingState] from [shouldPlayWhenReady] and [playbackState], emitting when it
    * changed. Its only writer: call it wherever either input changes.
    */
+  internal fun publishRecordingPlayback() {
+    recordingSession.playback(
+      if (sessionPlayer.isPlaying && !retryMasksPlaying) "playing" else "paused"
+    )
+  }
+
   internal fun refreshPlayingState() {
+    publishRecordingPlayback()
     val newPlayingState = PlayingStateFactory.derive(shouldPlayWhenReady, playbackState)
     if (newPlayingState == playingState) return
     Timber.d(

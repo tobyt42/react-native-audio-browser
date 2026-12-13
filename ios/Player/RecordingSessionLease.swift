@@ -26,22 +26,35 @@ private final class RecordingCaptureActivity: @unchecked Sendable {
 public final class RecordingSessionLease: NSObject {
   private nonisolated static let activity = RecordingCaptureActivity()
   private static var current = (active: false, linked: false)
+  private static let playbackOwners = NSMapTable<NotificationCenter, RecordingSessionLease>.weakToWeakObjects()
   static let sessionNotification = Notification.Name("AudioBrowserRecordingSession")
+  static let playbackSnapshotNotification = Notification.Name("AudioBrowserPlaybackSnapshot")
+  static let playbackVolumeNotification = Notification.Name("AudioBrowserPlaybackVolume")
   static let playbackNotification = Notification.Name("AudioBrowserRecordingPlayback")
   private(set) var active = false
   private(set) var linked = false
   var onChange: ((_ wasLinked: Bool) -> Void)?
-  var snapshot: (() -> [String: Double])?
+  var snapshot: (() -> [String: Any])? {
+    didSet {
+      if snapshot != nil { Self.playbackOwners.setObject(self, forKey: center) }
+    }
+  }
+
+  var applyVolume: ((_ nativeTrackID: String, _ volume: Double, _ expectedCurrentVolume: Double?) -> Bool)?
+  private let center: NotificationCenter
   private var lastPlayback: String?
   private nonisolated(unsafe) var observers: [NSObjectProtocol] = []
 
-  override public init() {
+  override public convenience init() {
+    self.init(center: .default)
+  }
+
+  init(center: NotificationCenter) {
+    self.center = center
     super.init()
     active = Self.current.active
     linked = Self.current.linked
-    observers.append(NotificationCenter.default.addObserver(
-      forName: Self.sessionNotification, object: nil, queue: .main,
-    ) { [weak self] notification in
+    observers.append(center.addObserver(forName: Self.sessionNotification, object: nil, queue: .main) { [weak self] notification in
       let active = notification.userInfo?["active"] as? Bool ?? false
       let linked = notification.userInfo?["linked"] as? Bool ?? false
       MainActor.assumeIsolated {
@@ -50,20 +63,33 @@ public final class RecordingSessionLease: NSObject {
         self?.set(active: active, linked: linked)
       }
     })
-    observers.append(NotificationCenter.default.addObserver(
-      forName: Notification.Name("AudioBrowserRecordingSnapshot"), object: nil, queue: .main,
-    ) { [weak self] notification in
+    for (name, requireLease) in [(Notification.Name("AudioBrowserRecordingSnapshot"), true), (Self.playbackSnapshotNotification, false)] {
+      observers.append(center.addObserver(forName: name, object: nil, queue: .main) { [weak self] notification in
+        guard let values = notification.object as? NSMutableDictionary else { return }
+        let response = CaptureSnapshotResponse(values: values)
+        MainActor.assumeIsolated {
+          guard let self, Self.playbackOwners.object(forKey: self.center) === self, !requireLease || self.linked, let snapshot = self.snapshot else { return }
+          response.values.addEntries(from: snapshot())
+        }
+      })
+    }
+    observers.append(center.addObserver(forName: Self.playbackVolumeNotification, object: nil, queue: .main) { [weak self] notification in
       guard let values = notification.object as? NSMutableDictionary else { return }
       let response = CaptureSnapshotResponse(values: values)
+      let id = values["nativeTrackID"] as? String
+      let volume = values["volume"] as? Double
+      let expected = values["expectedCurrentVolume"] as? Double
+      let validExpected = values["expectedCurrentVolume"] == nil || expected != nil
       MainActor.assumeIsolated {
-        guard let self, self.linked, let snapshot = self.snapshot else { return }
-        response.values.addEntries(from: snapshot())
+        guard let self, Self.playbackOwners.object(forKey: self.center) === self, let applyVolume = self.applyVolume else { return }
+        guard validExpected, let id, let volume else { response.values["applied"] = false; return }
+        response.values["applied"] = applyVolume(id, volume, expected)
       }
     })
   }
 
   deinit {
-    observers.forEach(NotificationCenter.default.removeObserver)
+    observers.forEach(center.removeObserver)
   }
 
   /// Serializes a queued session release with the host claiming capture, before it activates input.
@@ -82,8 +108,8 @@ public final class RecordingSessionLease: NSObject {
   }
 
   func playback(_ state: String) {
-    guard linked, lastPlayback != "ended", lastPlayback != state else { return }
+    guard Self.playbackOwners.object(forKey: center) === self, linked, lastPlayback != "ended", lastPlayback != state else { return }
     lastPlayback = state
-    NotificationCenter.default.post(name: Self.playbackNotification, object: nil, userInfo: ["state": state])
+    center.post(name: Self.playbackNotification, object: nil, userInfo: ["state": state])
   }
 }

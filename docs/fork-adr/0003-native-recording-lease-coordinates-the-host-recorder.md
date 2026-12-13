@@ -20,8 +20,10 @@ session. iOS stops scheduling audio-session release and applying playback catego
 while capture owns the session; the host sets and restores its recording category.
 
 The native host contract uses synchronous main-thread notifications on iOS and a
-main-looper native entry point on Android. Playback state returns natively, without
-JavaScript. The exact contract is in the recording guide. Runtime support detection
+main-looper native entry point on Android. Playback state follows actual output, buffering and suppression/recovery natively,
+without JavaScript. Capture snapshots include identity for validation before input
+starts. Read-only overlay snapshots take no capture lease; conditional local gain
+restoration uses current identity and a compare-and-set to preserve later edits. The exact contract is in the recording guide. Runtime support detection
 lets hosts refuse linked capture safely on an older installed player binary.
 
 Android route delay is an estimate from the actual guide AudioTrack's public

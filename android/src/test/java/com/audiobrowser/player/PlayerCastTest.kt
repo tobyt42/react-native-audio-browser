@@ -70,6 +70,63 @@ class PlayerCastTest {
   @After fun release() = player.destroy()
 
   @Test
+  fun `native capture follows Media3 buffering and recovery without an intent change`() {
+    player.recordingSession.set(active = true, linked = true)
+    try {
+      receiver.readiness = MediaPlayer.STATE_BUFFERING
+      receiver.update()
+      idleUntil("buffering output") { !player.sessionPlayer.isPlaying }
+      assertEquals(
+        "paused",
+        shadowOf(RuntimeEnvironment.getApplication())
+          .broadcastIntents
+          .last { it.action == "com.audiobrowser.RECORDING_PLAYBACK" }
+          .getStringExtra("state"),
+      )
+      assertTrue(player.sessionPlayer.playWhenReady)
+      receiver.readiness = MediaPlayer.STATE_READY
+      receiver.update()
+      idleUntil("recovered output") { player.sessionPlayer.isPlaying }
+      assertEquals(
+        "playing",
+        shadowOf(RuntimeEnvironment.getApplication())
+          .broadcastIntents
+          .last { it.action == "com.audiobrowser.RECORDING_PLAYBACK" }
+          .getStringExtra("state"),
+      )
+      assertTrue(player.sessionPlayer.playWhenReady)
+    } finally {
+      player.recordingSession.set(active = false, linked = false)
+    }
+  }
+
+  @Test
+  fun `conditional mix cleanup restores the parked local engine without changing receiver volume`() {
+    remote.endSession()
+    idleUntil("local guide") { player.localEngine.isActive }
+    player.setQueue(
+      arrayOf(TestFixtures.track(id = "gain-guide", title = "Guide", src = "https://s/guide.mp3"))
+    )
+    player.exoPlayer.volume = 0.9f
+    assertTrue(RecordingSessionLease.setPlaybackVolume("gain-guide", 0.3, null))
+    assertEquals(0.3, player.exoPlayer.volume.toDouble(), 0.000001)
+    remote.startSession()
+    idleUntil("remote guide") { !player.localEngine.isActive && receiver.item != null }
+    val receiverVolume = receiver.volume
+    val snapshot = RecordingSessionLease.playbackSnapshot()!!
+    assertEquals(0.0, snapshot["localOutput"])
+    assertEquals(0.3, snapshot["volume"] as Double, 0.000001)
+    val currentID = snapshot["nativeTrackID"] as String
+    assertFalse(RecordingSessionLease.setPlaybackVolume(currentID, 0.5, null))
+    assertTrue(RecordingSessionLease.setPlaybackVolume(currentID, 0.9, 0.3))
+    assertEquals(receiverVolume, receiver.volume)
+    assertEquals(0.9, player.exoPlayer.volume.toDouble(), 0.000001)
+    remote.endSession()
+    idleUntil("restored local output") { player.localEngine.isActive }
+    assertEquals(0.9, player.exoPlayer.volume.toDouble(), 0.000001)
+  }
+
+  @Test
   fun `a remote output keeps the Channel Mode and the phone applies it on return`() {
     player.channelMode = ChannelMode.LEFT
 

@@ -47,7 +47,10 @@ A host-native microphone capture can hold the iOS audio session and link itself 
 the active guide. A linked lease refuses timeline/queue mutations in the Player
 and Android media-session forwarding layer, suspends Loop Range, and stops at the
 guide end before automatic advance or repeat. Pause/resume/end reach the recorder
-natively, without JavaScript. The Android sink exposes a nullable system-clock
+natively from actual output, including buffering/focus recovery without a new Play
+command. Capture snapshots carry guide identity for atomic startup validation;
+read-only snapshots and identity/compare-and-set local gain support native overlay
+cleanup without capture locks or changing receiver/device volume. The Android sink exposes a nullable system-clock
 route-delay estimate from its actual AudioTrack. See the [native recording guide](website/guide/native-recording.md)
 and [Fork ADR 0003](docs/fork-adr/0003-native-recording-lease-coordinates-the-host-recorder.md).
 

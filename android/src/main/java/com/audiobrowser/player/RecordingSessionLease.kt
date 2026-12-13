@@ -7,8 +7,7 @@ import android.media.AudioTrack
 import android.os.Handler
 import android.os.Looper
 import androidx.annotation.Keep
-import java.util.Collections
-import java.util.WeakHashMap
+import java.lang.ref.WeakReference
 import java.util.concurrent.CountDownLatch
 
 /** A host microphone capture lease; no media session or audio focus is created. */
@@ -16,7 +15,8 @@ import java.util.concurrent.CountDownLatch
 class RecordingSessionLease(
   private val context: Context,
   private val changed: (wasLinked: Boolean, linked: Boolean) -> Unit,
-  private val snapshot: () -> Map<String, Double> = { emptyMap() },
+  private val snapshot: () -> Map<String, Any> = { emptyMap() },
+  private val applyVolume: (String, Double, Double?) -> Boolean = { _, _, _ -> false },
 ) {
   var active = false
     private set
@@ -29,7 +29,7 @@ class RecordingSessionLease(
   init {
     active = latestActive
     linked = latestLinked
-    leases.add(this)
+    current = WeakReference(this)
   }
 
   fun set(active: Boolean, linked: Boolean) {
@@ -43,19 +43,22 @@ class RecordingSessionLease(
   }
 
   fun playback(state: String) {
-    if (!linked || lastPlayback == "ended" || state == lastPlayback) return
+    if (current.get() !== this || !linked || lastPlayback == "ended" || state == lastPlayback)
+      return
     lastPlayback = state
     context.sendBroadcast(Intent(PLAYBACK).setPackage(context.packageName).putExtra("state", state))
   }
 
   fun destroy() {
-    playback("ended")
-    leases.remove(this)
+    if (current.get() === this) {
+      playback("ended")
+      current.clear()
+    }
   }
 
   companion object {
     private const val PLAYBACK = "com.audiobrowser.RECORDING_PLAYBACK"
-    private val leases = Collections.newSetFromMap(WeakHashMap<RecordingSessionLease, Boolean>())
+    private var current = WeakReference<RecordingSessionLease>(null)
     private var latestActive = false
     private var latestLinked = false
     @Volatile internal var audioTrack: AudioTrack? = null
@@ -68,7 +71,7 @@ class RecordingSessionLease(
       val update = {
         latestActive = active
         latestLinked = active && linked
-        leases.toList().forEach {
+        current.get()?.let {
           if (it.context.packageName == context.packageName) it.set(active, linked)
         }
       }
@@ -87,11 +90,34 @@ class RecordingSessionLease(
     }
 
     @JvmStatic
-    fun captureSnapshot(): Map<String, Double>? {
+    fun captureSnapshot(): Map<String, Any>? {
       check(Looper.myLooper() == Looper.getMainLooper()) {
         "Capture snapshots require the player looper"
       }
-      return leases.firstOrNull { it.linked }?.snapshot?.invoke()
+      return current.get()?.takeIf { it.linked }?.snapshot?.invoke()
+    }
+
+    @JvmStatic
+    fun playbackSnapshot(): Map<String, Any>? {
+      check(Looper.myLooper() == Looper.getMainLooper()) {
+        "Playback snapshots require the player looper"
+      }
+      return current.get()?.snapshot?.invoke()?.takeIf { it.isNotEmpty() }
+    }
+
+    @JvmStatic
+    fun setPlaybackVolume(
+      expectedNativeTrackID: String,
+      volume: Double,
+      expectedCurrentVolume: Double?,
+    ): Boolean {
+      check(Looper.myLooper() == Looper.getMainLooper()) {
+        "Playback volume requires the player looper"
+      }
+      return current
+        .get()
+        ?.applyVolume
+        ?.invoke(expectedNativeTrackID, volume, expectedCurrentVolume) == true
     }
 
     /**

@@ -45,13 +45,12 @@ internal fun bufferConfig(options: PlayerSetupOptions): BufferConfig =
   )
 
 /**
- * The default sink with [channelMixer] at the head of the default chain, so skip silence and speed
- * still follow it. Float output stays off: with it on, the sink skips the app's processors for
- * high-resolution PCM. With it off, the sink converts every linear PCM encoding (8-, 24- and
- * 32-bit, float) to 16-bit ahead of the mixer, so the mixer sees only 16-bit. Encoded audio played
- * through offload or passthrough skips every processor.
+ * The default sink, retaining the actual AudioTrack for native presentation timing. With a
+ * [channelMixer], it starts the processor chain and float output is disabled, so linear PCM is
+ * converted to 16-bit before mixing. Without a mixer, the renderer's float-output choice remains.
+ * Encoded offload/passthrough skips processors independently of timing observation.
  */
-internal fun channelModeAudioSink(
+internal fun playerAudioSink(
   context: Context,
   channelMixer: ChannelMixer?,
   enableAudioOutputPlaybackParams: Boolean = false,
@@ -94,12 +93,7 @@ internal fun buildPlayerEngine(
         enableFloatOutput: Boolean,
         enableAudioOutputPlaybackParams: Boolean,
       ): AudioSink =
-        channelModeAudioSink(
-          context,
-          channelMixer,
-          enableAudioOutputPlaybackParams,
-          enableFloatOutput,
-        )
+        playerAudioSink(context, channelMixer, enableAudioOutputPlaybackParams, enableFloatOutput)
     }
   renderer.setExtensionRendererMode(DefaultRenderersFactory.EXTENSION_RENDERER_MODE_PREFER)
 

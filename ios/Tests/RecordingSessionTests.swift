@@ -1,12 +1,29 @@
 @testable import AudioBrowserTestable
+import Foundation
 import Testing
 
-@Suite("Recording session timeline protection")
+@Suite("Recording session timeline protection", .serialized)
 struct RecordingSessionTests {
   @Test @MainActor
+  func replacedPlayerCannotSupplySnapshotsOrGainCommands() throws {
+    let center = NotificationCenter()
+    let retired = makePlayer(engine: MockPlayerEngine(), recordingCenter: center)
+    try retired.setQueue([Track(id: "retired", src: "https://example.com/old")])
+    let current = makePlayer(engine: MockPlayerEngine(), recordingCenter: center)
+    try current.setQueue([Track(id: "current", src: "https://example.com/new")])
+    let values = NSMutableDictionary()
+    center.post(name: RecordingSessionLease.playbackSnapshotNotification, object: values)
+    #expect(values["nativeTrackID"] as? String == "current")
+    let command: NSMutableDictionary = ["nativeTrackID": "retired", "volume": 0.2]
+    center.post(name: RecordingSessionLease.playbackVolumeNotification, object: command)
+    #expect(command["applied"] as? Bool == false)
+  }
+
+  @Test @MainActor
   func linkedCaptureKeepsGuideAndTimeline() throws {
+    let center = NotificationCenter()
     let engine = MockPlayerEngine()
-    let player = makePlayer(engine: engine)
+    let player = makePlayer(engine: engine, recordingCenter: center)
     defer { player.recordingSession.set(active: false, linked: false) }
     let guide = Track(id: "guide", src: "https://example.com/guide.m4a")
     let other = Track(id: "other", src: "https://example.com/other.m4a")
@@ -38,9 +55,99 @@ struct RecordingSessionTests {
   }
 
   @Test @MainActor
-  func guideEndStopsCaptureBeforeQueueAdvanceOrRepeat() throws {
+  func captureFollowsBufferingAndOutputRecoveryWithoutIntentChange() throws {
+    let center = NotificationCenter()
     let engine = MockPlayerEngine()
-    let player = makePlayer(engine: engine)
+    let player = makePlayer(engine: engine, recordingCenter: center)
+    defer { player.recordingSession.set(active: false, linked: false) }
+    try player.setQueue([Track(id: "guide", src: "https://example.com/guide")])
+    engine.hasItem = true
+    engine.hasLoadedAsset = true
+    engine.duration = 120
+    engine.currentTime = 10
+    player.setPlayWhenReady(true)
+    engine.onEvent?(.itemPrepared(likelyToKeepUp: true))
+    engine.onEvent?(.timeControlStatus(.playing, waitingForNoItem: false))
+    player.recordingSession.set(active: true, linked: true)
+    let events = NativeCaptureEvents()
+    let observer = center.addObserver(forName: RecordingSessionLease.playbackNotification, object: nil, queue: nil) {
+      if let state = $0.userInfo?["state"] as? String { events.append(state) }
+    }
+    defer { center.removeObserver(observer) }
+    engine.onEvent?(.timeControlStatus(.waitingToPlayAtSpecifiedRate, waitingForNoItem: false))
+    #expect(events.values.last == "paused")
+    engine.onEvent?(.timeControlStatus(.playing, waitingForNoItem: false))
+    #expect(events.values.last == "playing")
+    engine.onEvent?(.timeControlStatus(.paused, waitingForNoItem: false))
+    #expect(events.values.last == "paused")
+    engine.onEvent?(.timeControlStatus(.playing, waitingForNoItem: false))
+    #expect(events.values == ["paused", "playing", "paused", "playing"])
+    #expect(player.playWhenReady)
+  }
+
+  @Test @MainActor
+  func queuedReleaseFollowsNativeCaptureNotifications() {
+    let center = NotificationCenter()
+    let lease = RecordingSessionLease(center: center)
+    let releases = NativeCaptureEvents()
+    let queue = DispatchQueue(label: "recording-session-release-test")
+    let queued = DispatchSemaphore(value: 0)
+    queue.async {
+      queued.wait()
+      RecordingSessionLease.withoutActiveCapture { releases.append("released") }
+    }
+    center.post(name: RecordingSessionLease.sessionNotification, object: nil, userInfo: ["active": true, "linked": false])
+    #expect(lease.active)
+    queued.signal()
+    queue.sync {}
+    #expect(releases.values.isEmpty)
+    center.post(name: RecordingSessionLease.sessionNotification, object: nil, userInfo: ["active": false, "linked": false])
+    #expect(!lease.active)
+    queue.sync { RecordingSessionLease.withoutActiveCapture { releases.append("released") } }
+    #expect(releases.values == ["released"])
+  }
+
+  @Test @MainActor
+  func nativeSnapshotsExposeAChangedGuideAndConditionalGainWithoutTakingALease() throws {
+    let center = NotificationCenter()
+    let engine = MockPlayerEngine()
+    let player = makePlayer(engine: engine, recordingCenter: center)
+    try player.setQueue([Track(id: "expected", src: "https://example.com/a"), Track(id: "switched", src: "https://example.com/b")])
+    func snapshot(_ name: Notification.Name) -> NSMutableDictionary {
+      let values = NSMutableDictionary()
+      center.post(name: name, object: values)
+      return values
+    }
+    func volume(_ id: String, _ volume: Double, expected: Double? = nil) -> Bool {
+      let values: NSMutableDictionary = ["nativeTrackID": id, "volume": volume]
+      if let expected { values["expectedCurrentVolume"] = expected }
+      center.post(name: RecordingSessionLease.playbackVolumeNotification, object: values)
+      return values["applied"] as? Bool == true
+    }
+    let before = snapshot(RecordingSessionLease.playbackSnapshotNotification)
+    #expect(before["nativeTrackID"] as? String == "expected")
+    #expect(!player.recordingSession.active && !player.recordingSession.linked)
+    #expect(volume("expected", 0.4))
+    #expect(abs(engine.volume - 0.4) < 0.000001)
+    engine.volume = 0.7
+    #expect(!volume("expected", 1, expected: 0.4))
+    #expect(abs(engine.volume - 0.7) < 0.000001)
+    try player.skipTo(1)
+    #expect(!volume("expected", 1, expected: 0.7))
+    #expect(volume("switched", 1, expected: 0.7))
+    #expect(engine.volume == 1)
+    player.recordingSession.set(active: true, linked: true)
+    defer { player.recordingSession.set(active: false, linked: false) }
+    let started = snapshot(Notification.Name("AudioBrowserRecordingSnapshot"))
+    #expect(started["nativeTrackID"] as? String == "switched")
+    #expect(started["nativeTrackID"] as? String != before["nativeTrackID"] as? String)
+  }
+
+  @Test @MainActor
+  func guideEndStopsCaptureBeforeQueueAdvanceOrRepeat() throws {
+    let center = NotificationCenter()
+    let engine = MockPlayerEngine()
+    let player = makePlayer(engine: engine, recordingCenter: center)
     defer { player.recordingSession.set(active: false, linked: false) }
     try player.setQueue([Track(id: "guide", src: "https://example.com/a"), Track(id: "next", src: "https://example.com/b")])
     player.repeatMode = .track
@@ -54,4 +161,11 @@ struct RecordingSessionTests {
     #expect(player.playWhenReady == false)
     #expect(player.state == .ended)
   }
+}
+
+private final class NativeCaptureEvents: @unchecked Sendable {
+  private let lock = NSLock()
+  private var states: [String] = []
+  var values: [String] { lock.lock(); defer { lock.unlock() }; return states }
+  func append(_ state: String) { lock.lock(); defer { lock.unlock() }; states.append(state) }
 }

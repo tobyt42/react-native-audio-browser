@@ -134,7 +134,7 @@ class PlayerListener(private val player: Player) : MediaPlayer.Listener {
   }
 
   override fun onIsPlayingChanged(isPlaying: Boolean) {
-    if (!isPlaying && !player.shouldPlayWhenReady) player.recordingSession.playback("paused")
+    player.publishRecordingPlayback()
     if (player.localEngine.isActive)
       player.retryLoop?.isPlayingChanged(isPlaying && !player.retryMasksPlaying)
   }
@@ -152,7 +152,7 @@ class PlayerListener(private val player: Player) : MediaPlayer.Listener {
     ) {
       player.recordingSession.playback("ended")
     } else {
-      player.recordingSession.playback(if (playWhenReady) "playing" else "paused")
+      player.publishRecordingPlayback()
     }
     if (
       reason == MediaPlayer.PLAY_WHEN_READY_CHANGE_REASON_END_OF_MEDIA_ITEM &&
@@ -190,6 +190,7 @@ class PlayerListener(private val player: Player) : MediaPlayer.Listener {
   }
 
   override fun onPlaybackStateChanged(playbackState: Int) {
+    player.publishRecordingPlayback()
     // The engine's own state: InterceptingPlayer also sends its view here.
     val engineState = player.sessionPlayer.playbackState
     val left = lastEngineState == MediaPlayer.STATE_IDLE && engineState != MediaPlayer.STATE_IDLE
