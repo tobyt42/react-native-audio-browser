@@ -1,0 +1,96 @@
+package com.audiobrowser.player
+
+import androidx.media3.common.MediaItem
+import androidx.media3.common.PlaybackParameters
+import androidx.media3.common.Player as MediaPlayer
+import com.audiobrowser.TestFixtures
+import com.audiobrowser.model.PlayerSetupOptions
+import com.margelo.nitro.audiobrowser.ChannelMode
+import java.util.concurrent.TimeUnit
+import org.junit.After
+import org.junit.Assert.*
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.RuntimeEnvironment
+
+@RunWith(RobolectricTestRunner::class)
+class RecordingSessionTest {
+  private val app = RuntimeEnvironment.getApplication()
+  private val player = Player(app)
+
+  @After
+  fun release() {
+    player.recordingSession.set(active = false, linked = false)
+    player.destroy()
+  }
+
+  @Test
+  fun `linked native capture keeps the guide queue and timeline`() {
+    player.setup(PlayerSetupOptions())
+    val guide = TestFixtures.track(id = "guide")
+    val other = TestFixtures.track(id = "other")
+    player.setQueue(arrayOf(guide, other))
+    player.recordingSession.set(active = true, linked = true)
+    player.skipTo(1)
+    player.next()
+    player.previous()
+    player.setQueue(arrayOf(other))
+    player.load(other)
+    player.remove(listOf(0))
+    player.seekTo(30, TimeUnit.SECONDS)
+    player.playbackSpeed = 0.5f
+    assertEquals("guide", player.currentTrack?.id)
+    assertEquals(2, player.trackCount)
+    assertEquals(1f, player.playbackSpeed)
+    player.channelMode = ChannelMode.LEFT
+    assertEquals(ChannelMode.LEFT, player.channelMode)
+    player.recordingSession.set(active = false, linked = false)
+    player.skipTo(1)
+    assertEquals("other", player.currentTrack?.id)
+  }
+
+  @Test
+  fun `external controllers cannot bypass linked capture locks`() {
+    player.setup(PlayerSetupOptions())
+    player.setQueue(arrayOf(TestFixtures.track(id = "guide"), TestFixtures.track(id = "other")))
+    player.recordingSession.set(active = true, linked = true)
+    val remote = player.forwardingPlayer
+    remote.seekToNextMediaItem()
+    remote.seekTo(1, 1000)
+    remote.setPlaybackSpeed(0.5f)
+    remote.playbackParameters = PlaybackParameters(0.75f)
+    remote.repeatMode = MediaPlayer.REPEAT_MODE_ONE
+    remote.shuffleModeEnabled = true
+    remote.setMediaItems(listOf(MediaItem.fromUri("https://example.com/replaced")))
+    remote.clearMediaItems()
+    assertEquals("guide", player.currentTrack?.id)
+    assertEquals(2, player.trackCount)
+    assertEquals(1f, player.playbackSpeed)
+    assertEquals(MediaPlayer.REPEAT_MODE_OFF, remote.repeatMode)
+    assertFalse(remote.shuffleModeEnabled)
+    assertFalse(remote.isCommandAvailable(MediaPlayer.COMMAND_SET_SPEED_AND_PITCH))
+    assertFalse(remote.isCommandAvailable(MediaPlayer.COMMAND_CHANGE_MEDIA_ITEMS))
+  }
+
+  @Test
+  fun `presentation timing uses the actual system timestamp and handles wraparound`() {
+    player.setup(PlayerSetupOptions())
+    assertEquals(
+      100.0,
+      presentationDelayMillis(48000, 48000, 1_100_000_000, 1_000_000_000, 48000.0)!!,
+      0.0001,
+    )
+    assertEquals(
+      0.0,
+      presentationDelayMillis(48000, 43200, 900_000_000, 1_000_000_000, 48000.0)!!,
+      0.0001,
+    )
+    assertEquals(
+      100.0,
+      presentationDelayMillis(2400, 0xfffff6a0, 1_000_000_000, 1_000_000_000, 48000.0)!!,
+      0.0001,
+    )
+    assertNull(presentationDelayMillis(0, 0, 0, 10_000_000_000, 48000.0))
+  }
+}

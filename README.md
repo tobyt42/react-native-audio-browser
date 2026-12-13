@@ -11,6 +11,7 @@
 The fork adds these features, which the upstream release it is built on lacks:
 
 - **[Channel Mode](website/guide/channel-mode.md)** — `setChannelMode('left' | 'right' | 'stereo')` plays one side of a stereo source in both ears, for rehearsal tracks that put one part on each side.
+- **[Native recording lease](website/guide/native-recording.md)** — protects a native host microphone capture against timeline mutations and follows pause/resume/end without JavaScript.
 - **[Loop Range](website/guide/loop-range.md)** — `setLoopRange({ start, end })` repeats a passage of the active track natively, without depending on JS progress events.
 - **Siri resolves play requests (iOS)** — Siri play and resume requests reach the media intent handler instead of failing at slot resolution.
 - **A play gate for Siri (iOS)** — a gate resolver is asked `{ kind: 'play', tracks }` before Siri resumes playback or plays search results, and can refuse.

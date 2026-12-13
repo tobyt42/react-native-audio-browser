@@ -41,6 +41,7 @@ let package = Package(
         "Player/PlaybackBoundaryTime.swift",
         "Player/PlayerCallbacks.swift",
         "Player/Player.swift",
+        "Player/RecordingSessionLease.swift",
         "Player/SleepTimerManager.swift",
         "Player/VolumeFader.swift",
         "Player/PlaybackTimer.swift",
@@ -81,12 +82,12 @@ let package = Package(
         "Util/ArtworkFreshness.swift",
         "Observer/PlayerObserver.swift",
         "Observer/ItemObserver.swift",
-      ]
+      ],
     ),
     .testTarget(
       name: "AudioBrowserTests",
       dependencies: ["AudioBrowserTestable"],
-      path: "ios/Tests"
+      path: "ios/Tests",
     ),
-  ]
+  ],
 )

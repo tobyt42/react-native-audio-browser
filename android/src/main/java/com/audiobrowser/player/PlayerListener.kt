@@ -134,6 +134,7 @@ class PlayerListener(private val player: Player) : MediaPlayer.Listener {
   }
 
   override fun onIsPlayingChanged(isPlaying: Boolean) {
+    if (!isPlaying && !player.shouldPlayWhenReady) player.recordingSession.playback("paused")
     if (player.localEngine.isActive)
       player.retryLoop?.isPlayingChanged(isPlaying && !player.retryMasksPlaying)
   }
@@ -145,6 +146,14 @@ class PlayerListener(private val player: Player) : MediaPlayer.Listener {
   }
 
   override fun onPlayWhenReadyChanged(playWhenReady: Boolean, reason: Int) {
+    if (
+      player.recordingSession.linked &&
+        reason == MediaPlayer.PLAY_WHEN_READY_CHANGE_REASON_END_OF_MEDIA_ITEM
+    ) {
+      player.recordingSession.playback("ended")
+    } else {
+      player.recordingSession.playback(if (playWhenReady) "playing" else "paused")
+    }
     if (
       reason == MediaPlayer.PLAY_WHEN_READY_CHANGE_REASON_END_OF_MEDIA_ITEM &&
         player.isLoopRangeHoldingTrackEnd

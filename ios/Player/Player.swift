@@ -17,6 +17,8 @@ final class Player {
   let engine: any PlayerEngine
   weak var callbacks: PlayerCallbacks?
 
+  let recordingSession = RecordingSessionLease()
+  private var suspendedRecordingLoop: LoopRange?
   let queue = QueueManager()
   let retry: RetryLoop
   let sleepTimerManager: SleepTimerManager
@@ -85,7 +87,7 @@ final class Player {
   /// never starts or stops playback: speed and play intent are independent, as on Android and web.
   var rate: Float = 1.0 {
     didSet {
-      guard rate > 0 else {
+      guard !recordingSession.linked, rate > 0 else {
         rate = oldValue
         return
       }
@@ -147,7 +149,7 @@ final class Player {
   var repeatMode: RepeatMode {
     get { queue.repeatMode }
     set {
-      guard queue.repeatMode != newValue else { return }
+      guard !recordingSession.linked, queue.repeatMode != newValue else { return }
       queue.repeatMode = newValue
       engine.updateRemoteRepeatMode(newValue)
       // Persisted on each change, or a mode toggled while paused would miss the resume snapshot.
@@ -162,7 +164,7 @@ final class Player {
   var shuffleEnabled: Bool {
     get { queue.shuffleEnabled }
     set {
-      guard queue.shuffleEnabled != newValue else { return }
+      guard !recordingSession.linked, queue.shuffleEnabled != newValue else { return }
       queue.shuffleEnabled = newValue
       engine.updateRemoteShuffleMode(newValue)
       persistence.save()
@@ -183,7 +185,7 @@ final class Player {
   }
 
   private func pushSkipAvailability() {
-    engine.updateSkipAvailability(canNext: queue.canNext, canPrevious: queue.canPrevious)
+    engine.updateSkipAvailability(canNext: !recordingSession.linked && queue.canNext, canPrevious: !recordingSession.linked && queue.canPrevious)
   }
 
   // MARK: - playWhenReady
@@ -277,6 +279,21 @@ final class Player {
     )
     self.persistenceDefaults = persistenceDefaults
     self.persistenceSaveInterval = persistenceSaveInterval
+    recordingSession.snapshot = { [weak self] in
+      guard let self else { return [:] }
+      return ["startPositionSeconds": currentTime, "playbackSpeed": Double(rate), "playing": playWhenReady ? 1 : 0]
+    }
+    recordingSession.onChange = { [weak self] wasLinked in
+      guard let self else { return }
+      if recordingSession.linked, !wasLinked {
+        suspendedRecordingLoop = loopRange
+        suspendLoopForRecording()
+      } else if wasLinked, !recordingSession.linked {
+        if let range = suspendedRecordingLoop { try? setLoopRange(range) }
+        suspendedRecordingLoop = nil
+      }
+      pushSkipAvailability()
+    }
     engine.onEvent = { [weak self] in self?.engineDidEmit($0) }
 
     sleepTimerManager.onComplete = { [weak self] in self?.pause() }
@@ -298,6 +315,11 @@ final class Player {
       guard let self, connectionItemPrepared else { return 0 }
       return engine.bufferedPosition
     }
+  }
+
+  deinit {
+    let lease = recordingSession
+    Task { @MainActor in lease.playback("ended") }
   }
 
   /// Shows a failure the retry loop is still working on over the current state: not a
@@ -349,6 +371,7 @@ final class Player {
   /// these leave the Player, so each goes out once per change, with the audio-session and
   /// now-playing effects it drives.
   private func publish() {
+    recordingSession.playback(playWhenReady ? "playing" : "paused")
     let playing = playingState
     let now = Published(
       state: state, errorStatus: errorStatus, playWhenReady: playWhenReady,
@@ -431,6 +454,11 @@ final class Player {
   }
 
   func stop() {
+    if recordingSession.linked {
+      recordingSession.playback("ended")
+      pause()
+      return
+    }
     // A pending retry would turn the stop into .error, and the next play must start over rather
     // than resume where it failed. Cancelled first, or the lowered intent parks it for a reload.
     retry.cancel()
@@ -523,6 +551,7 @@ final class Player {
   }
 
   func load(_ track: Track, playWhenReady: Bool? = nil) throws {
+    guard !recordingSession.linked else { return }
     try throwIfInvalid([track])
     handlePlayWhenReady(playWhenReady) {
       if queue.currentIndex == -1 {
@@ -539,6 +568,7 @@ final class Player {
   }
 
   func replace(_ index: Int, _ track: Track) throws {
+    guard !recordingSession.linked else { return }
     try afterQueueMutation(queue.replace(index, track))
   }
 
@@ -549,6 +579,7 @@ final class Player {
     playWhenReady: Bool? = nil,
     sourcePath: String? = nil,
   ) throws {
+    guard !recordingSession.linked else { return }
     try throwIfInvalid(newTracks)
     guard !newTracks.isEmpty else {
       clear()
@@ -563,6 +594,7 @@ final class Player {
   }
 
   func add(_ tracks: [Track], initialIndex: Int? = nil, playWhenReady: Bool? = nil) throws {
+    guard !recordingSession.linked else { return }
     try throwIfInvalid(tracks)
     handlePlayWhenReady(playWhenReady) {
       afterQueueMutation(queue.add(tracks, initialIndex: initialIndex ?? 0))
@@ -570,11 +602,13 @@ final class Player {
   }
 
   func add(_ tracks: [Track], at index: Int) throws {
+    guard !recordingSession.linked else { return }
     try throwIfInvalid(tracks)
     try afterQueueMutation(queue.addAt(tracks, at: index))
   }
 
   func next() {
+    guard !recordingSession.linked else { return }
     let result = queue.next()
     switch result {
     case .trackChanged: handleCurrentTrackChanged()
@@ -584,6 +618,7 @@ final class Player {
   }
 
   func previous() {
+    guard !recordingSession.linked else { return }
     let result = queue.previous()
     switch result {
     case .trackChanged: handleCurrentTrackChanged()
@@ -593,10 +628,12 @@ final class Player {
   }
 
   func remove(_ index: Int) throws {
+    guard !recordingSession.linked else { return }
     try afterQueueMutation(queue.remove(index))
   }
 
   func skipTo(_ index: Int, playWhenReady: Bool? = nil) throws {
+    guard !recordingSession.linked else { return }
     try handlePlayWhenReady(playWhenReady) {
       if index == queue.currentIndex {
         seek(to: 0)
@@ -608,14 +645,17 @@ final class Player {
   }
 
   func move(fromIndex: Int, toIndex: Int) throws {
+    guard !recordingSession.linked else { return }
     try afterQueueMutation(queue.move(fromIndex: fromIndex, toIndex: toIndex))
   }
 
   func removeUpcomingTracks() {
+    guard !recordingSession.linked else { return }
     afterQueueMutation(queue.removeUpcomingTracks())
   }
 
   func replay() {
+    guard !recordingSession.linked else { return }
     seek(to: 0) { [weak self] succeeded in
       if succeeded { self?.play() }
     }
@@ -633,6 +673,7 @@ final class Player {
   }
 
   func clear() {
+    guard !recordingSession.linked else { return }
     afterQueueMutation(queue.clear())
     unload()
     engine.clearNowPlaying()
@@ -641,6 +682,12 @@ final class Player {
   // MARK: - Track Loading
 
   private func trackDidPlayToEnd() {
+    if recordingSession.linked {
+      recordingSession.playback("ended")
+      pause()
+      transition(.trackEndedNaturally)
+      return
+    }
     guard !loopRangePausedAtEnd else { return }
     if loopBoundaryArmed, let range = loopRange, playWhenReady,
        range.start < currentTime,
@@ -721,6 +768,13 @@ final class Player {
 
   // MARK: - Loop Range
 
+  private func suspendLoopForRecording() {
+    loopRange = nil
+    loopRangePausedAtEnd = false
+    armLoopBoundary()
+    callbacks?.playerDidChangeLoopRange(LoopRangeChangedEvent(range: nil))
+  }
+
   private(set) var loopRange: LoopRange?
   private var loopBoundaryIdentifier = 0
   private var loopBoundaryArmed = false
@@ -729,6 +783,7 @@ final class Player {
   private var loopRangePausedAtEnd = false
 
   func setLoopRange(_ range: LoopRange) throws {
+    guard !recordingSession.linked else { return }
     let message: String? = if !range.start.isFinite || !range.end.isFinite {
       "Loop Range positions must be finite"
     } else if range.start < 0 || range.end < 0 {
@@ -752,6 +807,7 @@ final class Player {
 
   @discardableResult
   func clearLoopRange() -> Bool {
+    guard !recordingSession.linked else { return false }
     guard loopRange != nil else { return false }
     loopRange = nil
     loopRangePausedAtEnd = false
@@ -796,6 +852,7 @@ final class Player {
   /// target is held until the next item is ready and the ready transition waits for it
   /// (`DeferredSeek`); `completion` then reports false at once. A parked live stream ignores it.
   func seek(to seconds: TimeInterval, completion: @escaping @MainActor (Bool) -> Void = { _ in }) {
+    guard !recordingSession.linked else { completion(false); return }
     if liveStreamClosed {
       completion(false)
     } else if awaitingItem || state == .error {
@@ -809,6 +866,7 @@ final class Player {
   }
 
   func seek(by offset: TimeInterval) {
+    guard !recordingSession.linked else { return }
     if liveStreamClosed {
       return
     } else if awaitingItem || state == .error {
@@ -822,6 +880,7 @@ final class Player {
   /// (ICY), or in .error, whose item's window is stale, it reconnects. No-op for a track that
   /// isn't live, or a parked one, whose next play reconnects at the edge.
   func seekToLiveEdge() {
+    guard !recordingSession.linked else { return }
     guard currentTrack?.live == true, engine.hasItem, !liveStreamClosed else { return }
     if let edge = engine.liveEdge, state != .error {
       seek(to: edge)
@@ -1207,6 +1266,7 @@ final class Player {
 
   /// Plays what `TrackSelector` resolved a picked track to.
   func execute(_ intent: TrackSelector.PlaybackIntent) {
+    guard !recordingSession.linked else { return }
     do {
       switch intent {
       case let .skipTo(index):

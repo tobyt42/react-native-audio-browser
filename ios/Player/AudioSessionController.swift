@@ -36,6 +36,7 @@ final class AudioSessionController {
   )?
 
   private var releaseWork: DispatchWorkItem?
+  private let recordingSession = RecordingSessionLease()
 
   /// `setActive` blocks until the system has changed the session, long enough to stall the main
   /// thread. Serial, so a release and a quick re-activation keep their order.
@@ -50,6 +51,11 @@ final class AudioSessionController {
   }
 
   init() {
+    recordingSession.onChange = { [weak self] _ in
+      guard let self else { return }
+      if recordingSession.active { cancelRelease() }
+      else { applyCategory(); scheduleRelease() }
+    }
     let center = NotificationCenter.default
     observers = [
       center.addObserver(forName: AVAudioSession.interruptionNotification, object: nil, queue: .main) {
@@ -106,9 +112,10 @@ final class AudioSessionController {
   /// Debounced: iOS dislikes deactivating while audio trails off, and a quick pause and resume
   /// should not thrash it.
   func scheduleRelease() {
+    guard !recordingSession.active else { return }
     releaseWork?.cancel()
     let release = DispatchWorkItem { [weak self] in
-      guard let self, player?.playWhenReady == false else { return }
+      guard let self, !recordingSession.active, player?.playWhenReady == false else { return }
       releaseWork = nil
       activationQueue.async {
         try? AVAudioSession.sharedInstance().setActive(false, options: .notifyOthersOnDeactivation)
@@ -146,7 +153,7 @@ final class AudioSessionController {
   // MARK: - Private
 
   private func applyCategory() {
-    guard let configuration else { return }
+    guard !recordingSession.active, let configuration else { return }
     try? session.setCategory(
       configuration.category, mode: configuration.mode, policy: configuration.policy, options: configuration.options,
     )

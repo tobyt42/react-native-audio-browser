@@ -53,13 +53,23 @@ internal fun bufferConfig(options: PlayerSetupOptions): BufferConfig =
  */
 internal fun channelModeAudioSink(
   context: Context,
-  channelMixer: ChannelMixer,
+  channelMixer: ChannelMixer?,
   enableAudioOutputPlaybackParams: Boolean = false,
+  enableFloatOutput: Boolean = false,
 ): AudioSink =
   DefaultAudioSink.Builder(context)
-    .setEnableFloatOutput(false)
+    .setEnableFloatOutput(channelMixer == null && enableFloatOutput)
     .setEnableAudioOutputPlaybackParameters(enableAudioOutputPlaybackParams)
-    .setAudioProcessors(arrayOf(channelMixer))
+    .setAudioTrackProvider { config, attributes, sessionId, context ->
+      DefaultAudioSink.AudioTrackProvider.DEFAULT.getAudioTrack(
+          config,
+          attributes,
+          sessionId,
+          context,
+        )
+        .also { RecordingSessionLease.audioTrack = it }
+    }
+    .apply { if (channelMixer != null) setAudioProcessors(arrayOf(channelMixer)) }
     .build()
 
 /**
@@ -78,15 +88,19 @@ internal fun buildPlayerEngine(
   resolveMediaConfig: (url: String, track: Track) -> MediaRequestConfig?,
 ): PlayerEngine {
   val renderer =
-    if (channelMixer == null) DefaultRenderersFactory(context)
-    else
-      object : DefaultRenderersFactory(context) {
-        override fun buildAudioSink(
-          context: Context,
-          enableFloatOutput: Boolean,
-          enableAudioOutputPlaybackParams: Boolean,
-        ): AudioSink = channelModeAudioSink(context, channelMixer, enableAudioOutputPlaybackParams)
-      }
+    object : DefaultRenderersFactory(context) {
+      override fun buildAudioSink(
+        context: Context,
+        enableFloatOutput: Boolean,
+        enableAudioOutputPlaybackParams: Boolean,
+      ): AudioSink =
+        channelModeAudioSink(
+          context,
+          channelMixer,
+          enableAudioOutputPlaybackParams,
+          enableFloatOutput,
+        )
+    }
   renderer.setExtensionRendererMode(DefaultRenderersFactory.EXTENSION_RENDERER_MODE_PREFER)
 
   val bandwidthMeter = DefaultBandwidthMeter.Builder(context).build()
