@@ -94,7 +94,12 @@ class RecordingSessionLease(
       check(Looper.myLooper() == Looper.getMainLooper()) {
         "Capture snapshots require the player looper"
       }
-      return current.get()?.takeIf { it.linked }?.snapshot?.invoke()
+      return current
+        .get()
+        ?.takeIf { it.linked }
+        ?.snapshot
+        ?.invoke()
+        ?.takeIf { it["localOutput"] == 1.0 }
     }
 
     @JvmStatic

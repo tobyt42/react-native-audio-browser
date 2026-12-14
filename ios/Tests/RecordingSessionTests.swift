@@ -141,6 +141,9 @@ struct RecordingSessionTests {
     let started = snapshot(Notification.Name("AudioBrowserRecordingSnapshot"))
     #expect(started["nativeTrackID"] as? String == "switched")
     #expect(started["nativeTrackID"] as? String != before["nativeTrackID"] as? String)
+    engine.isAirPlayRoute = true
+    #expect(snapshot(Notification.Name("AudioBrowserRecordingSnapshot")).count == 0)
+    #expect(snapshot(RecordingSessionLease.playbackSnapshotNotification)["localOutput"] as? Double == 0)
   }
 
   @Test @MainActor

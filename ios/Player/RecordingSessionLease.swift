@@ -69,7 +69,9 @@ public final class RecordingSessionLease: NSObject {
         let response = CaptureSnapshotResponse(values: values)
         MainActor.assumeIsolated {
           guard let self, Self.playbackOwners.object(forKey: self.center) === self, !requireLease || self.linked, let snapshot = self.snapshot else { return }
-          response.values.addEntries(from: snapshot())
+          let values = snapshot()
+          guard !requireLease || values["localOutput"] as? Double == 1 else { return }
+          response.values.addEntries(from: values)
         }
       })
     }

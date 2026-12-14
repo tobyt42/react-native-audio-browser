@@ -80,6 +80,10 @@ position; do not apply `outputDelayMillis` to it a second time. iOS reports
 latency is not established by this bridge. Preserve its route delay separately;
 hardware alignment still needs verification rather than a guessed Bluetooth value.
 
+Linked capture snapshots reject nonlocal outputs (Cast, Sonos and AirPlay); a
+receiver clock cannot be paired with the phone microphone and output delay. The
+host must refuse linked capture, while ordinary rehearsal recording stays available.
+
 ## Read-only overlay playback and conditional gain
 
 A native overlay may read timing without taking a microphone lease: post

@@ -115,6 +115,9 @@ class PlayerCastTest {
     val receiverVolume = receiver.volume
     val snapshot = RecordingSessionLease.playbackSnapshot()!!
     assertEquals(0.0, snapshot["localOutput"])
+    player.recordingSession.set(active = true, linked = true)
+    assertNull(RecordingSessionLease.captureSnapshot())
+    player.recordingSession.set(active = false, linked = false)
     assertEquals(0.3, snapshot["volume"] as Double, 0.000001)
     val currentID = snapshot["nativeTrackID"] as String
     assertFalse(RecordingSessionLease.setPlaybackVolume(currentID, 0.5, null))
