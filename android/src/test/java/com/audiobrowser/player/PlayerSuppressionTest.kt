@@ -94,6 +94,30 @@ class PlayerSuppressionTest {
   }
 
   @Test
+  fun `native capture follows transient focus suppression and recovery without intent changes`() {
+    player.recordingSession.set(active = true, linked = true)
+    try {
+      focus(AudioManager.AUDIOFOCUS_LOSS_TRANSIENT)
+      val paused =
+        shadowOf(context).broadcastIntents.last {
+          it.action == "com.audiobrowser.RECORDING_PLAYBACK"
+        }
+      assertEquals("paused", paused.getStringExtra("state"))
+      assertTrue(player.exoPlayer.playWhenReady)
+      focus(AudioManager.AUDIOFOCUS_GAIN)
+      idleUntil("actual output recovered") { player.sessionPlayer.isPlaying }
+      val resumed =
+        shadowOf(context).broadcastIntents.last {
+          it.action == "com.audiobrowser.RECORDING_PLAYBACK"
+        }
+      assertEquals("playing", resumed.getStringExtra("state"))
+      assertTrue(player.exoPlayer.playWhenReady)
+    } finally {
+      player.recordingSession.set(active = false, linked = false)
+    }
+  }
+
+  @Test
   fun `regaining focus reads as playing again`() {
     focus(AudioManager.AUDIOFOCUS_LOSS_TRANSIENT)
     clearInvocations(callbacks)

@@ -1,7 +1,9 @@
 package com.audiobrowser.player
 
 import androidx.media3.common.ForwardingPlayer
+import androidx.media3.common.MediaItem
 import androidx.media3.common.PlaybackException
+import androidx.media3.common.PlaybackParameters
 import androidx.media3.common.Player as MediaPlayer
 import com.audiobrowser.Callbacks
 import com.audiobrowser.model.PlayerUpdateOptions
@@ -61,7 +63,39 @@ internal class InterceptingPlayer(
   private val masksPlaying: () -> Boolean,
   private val playPlayer: () -> Unit,
   private val stopPlayer: () -> Unit,
+  private val mutationsLocked: () -> Boolean = { false },
 ) : ForwardingPlayer(player) {
+
+  private val recordingCommands =
+    intArrayOf(
+      MediaPlayer.COMMAND_SEEK_IN_CURRENT_MEDIA_ITEM,
+      MediaPlayer.COMMAND_SEEK_TO_DEFAULT_POSITION,
+      MediaPlayer.COMMAND_SEEK_TO_NEXT,
+      MediaPlayer.COMMAND_SEEK_TO_NEXT_MEDIA_ITEM,
+      MediaPlayer.COMMAND_SEEK_TO_PREVIOUS,
+      MediaPlayer.COMMAND_SEEK_TO_PREVIOUS_MEDIA_ITEM,
+      MediaPlayer.COMMAND_SEEK_FORWARD,
+      MediaPlayer.COMMAND_SEEK_BACK,
+      MediaPlayer.COMMAND_SEEK_TO_MEDIA_ITEM,
+      MediaPlayer.COMMAND_SET_SPEED_AND_PITCH,
+      MediaPlayer.COMMAND_SET_REPEAT_MODE,
+      MediaPlayer.COMMAND_SET_SHUFFLE_MODE,
+      MediaPlayer.COMMAND_CHANGE_MEDIA_ITEMS,
+      MediaPlayer.COMMAND_SET_MEDIA_ITEM,
+    )
+
+  override fun getAvailableCommands(): MediaPlayer.Commands {
+    val commands = super.getAvailableCommands()
+    if (!mutationsLocked()) return commands
+    return commands.buildUpon().apply { recordingCommands.forEach { remove(it) } }.build()
+  }
+
+  override fun isCommandAvailable(command: Int) = getAvailableCommands().contains(command)
+
+  fun refreshRecordingCommands() {
+    val commands = availableCommands
+    views.values.toList().forEach { it.onAvailableCommandsChanged(commands) }
+  }
 
   private val engineListeners = mutableSetOf<MediaPlayer.Listener>()
 
@@ -152,6 +186,14 @@ internal class InterceptingPlayer(
     if (recover) loadIdleEngine(index)
   }
 
+  private inline fun interceptTimeline(
+    handler: (Callbacks) -> Boolean,
+    recover: Boolean = false,
+    fallback: () -> Unit,
+  ) {
+    if (!mutationsLocked()) intercept(handler, recover, fallback)
+  }
+
   override fun play() = intercept({ it.handleRemotePlay() }) { playPlayer() }
 
   override fun pause() = intercept({ it.handleRemotePause() }) { super.pause() }
@@ -163,19 +205,21 @@ internal class InterceptingPlayer(
   override fun stop() = intercept({ it.handleRemoteStop() }) { stopPlayer() }
 
   override fun seekToNext() =
-    intercept({ it.handleRemoteNext() }, recover = true) { super.seekToNext() }
+    interceptTimeline({ it.handleRemoteNext() }, recover = true) { super.seekToNext() }
 
   override fun seekToNextMediaItem() =
-    intercept({ it.handleRemoteNext() }, recover = true) { super.seekToNextMediaItem() }
+    interceptTimeline({ it.handleRemoteNext() }, recover = true) { super.seekToNextMediaItem() }
 
   override fun seekToPrevious() =
-    intercept({ it.handleRemotePrevious() }, recover = true) { super.seekToPrevious() }
+    interceptTimeline({ it.handleRemotePrevious() }, recover = true) { super.seekToPrevious() }
 
   override fun seekToPreviousMediaItem() =
-    intercept({ it.handleRemotePrevious() }, recover = true) { super.seekToPreviousMediaItem() }
+    interceptTimeline({ it.handleRemotePrevious() }, recover = true) {
+      super.seekToPreviousMediaItem()
+    }
 
   override fun seekForward() =
-    intercept({
+    interceptTimeline({
       it.handleRemoteJumpForward(
         RemoteJumpForwardEvent(interval = optionsProvider().forwardJumpInterval)
       )
@@ -184,7 +228,7 @@ internal class InterceptingPlayer(
     }
 
   override fun seekBack() =
-    intercept({
+    interceptTimeline({
       it.handleRemoteJumpBackward(
         RemoteJumpBackwardEvent(interval = optionsProvider().backwardJumpInterval)
       )
@@ -193,12 +237,108 @@ internal class InterceptingPlayer(
     }
 
   override fun seekTo(mediaItemIndex: Int, positionMs: Long) =
-    intercept({ it.handleRemoteSeek(RemoteSeekEvent(position = positionMs.toDouble() / 1000.0)) }) {
+    interceptTimeline({
+      it.handleRemoteSeek(RemoteSeekEvent(position = positionMs.toDouble() / 1000.0))
+    }) {
       super.seekTo(mediaItemIndex, positionMs)
     }
 
   override fun seekTo(positionMs: Long) =
-    intercept({ it.handleRemoteSeek(RemoteSeekEvent(position = positionMs.toDouble() / 1000.0)) }) {
+    interceptTimeline({
+      it.handleRemoteSeek(RemoteSeekEvent(position = positionMs.toDouble() / 1000.0))
+    }) {
       super.seekTo(positionMs)
     }
+
+  override fun setPlaybackSpeed(speed: Float) {
+    if (!mutationsLocked()) super.setPlaybackSpeed(speed)
+  }
+
+  override fun setPlaybackParameters(parameters: PlaybackParameters) {
+    if (!mutationsLocked()) super.setPlaybackParameters(parameters)
+  }
+
+  override fun setRepeatMode(mode: Int) {
+    if (!mutationsLocked()) super.setRepeatMode(mode)
+  }
+
+  override fun setShuffleModeEnabled(enabled: Boolean) {
+    if (!mutationsLocked()) super.setShuffleModeEnabled(enabled)
+  }
+
+  override fun seekToDefaultPosition() {
+    if (!mutationsLocked()) super.seekToDefaultPosition()
+  }
+
+  override fun seekToDefaultPosition(index: Int) {
+    if (!mutationsLocked()) super.seekToDefaultPosition(index)
+  }
+
+  override fun setMediaItem(item: MediaItem) {
+    if (!mutationsLocked()) super.setMediaItem(item)
+  }
+
+  override fun setMediaItem(item: MediaItem, positionMs: Long) {
+    if (!mutationsLocked()) super.setMediaItem(item, positionMs)
+  }
+
+  override fun setMediaItem(item: MediaItem, resetPosition: Boolean) {
+    if (!mutationsLocked()) super.setMediaItem(item, resetPosition)
+  }
+
+  override fun setMediaItems(items: List<MediaItem>) {
+    if (!mutationsLocked()) super.setMediaItems(items)
+  }
+
+  override fun setMediaItems(items: List<MediaItem>, resetPosition: Boolean) {
+    if (!mutationsLocked()) super.setMediaItems(items, resetPosition)
+  }
+
+  override fun setMediaItems(items: List<MediaItem>, index: Int, positionMs: Long) {
+    if (!mutationsLocked()) super.setMediaItems(items, index, positionMs)
+  }
+
+  override fun addMediaItem(item: MediaItem) {
+    if (!mutationsLocked()) super.addMediaItem(item)
+  }
+
+  override fun addMediaItem(index: Int, item: MediaItem) {
+    if (!mutationsLocked()) super.addMediaItem(index, item)
+  }
+
+  override fun addMediaItems(items: List<MediaItem>) {
+    if (!mutationsLocked()) super.addMediaItems(items)
+  }
+
+  override fun addMediaItems(index: Int, items: List<MediaItem>) {
+    if (!mutationsLocked()) super.addMediaItems(index, items)
+  }
+
+  override fun moveMediaItem(from: Int, to: Int) {
+    if (!mutationsLocked()) super.moveMediaItem(from, to)
+  }
+
+  override fun moveMediaItems(from: Int, to: Int, index: Int) {
+    if (!mutationsLocked()) super.moveMediaItems(from, to, index)
+  }
+
+  override fun replaceMediaItem(index: Int, item: MediaItem) {
+    if (!mutationsLocked()) super.replaceMediaItem(index, item)
+  }
+
+  override fun replaceMediaItems(from: Int, to: Int, items: List<MediaItem>) {
+    if (!mutationsLocked()) super.replaceMediaItems(from, to, items)
+  }
+
+  override fun removeMediaItem(index: Int) {
+    if (!mutationsLocked()) super.removeMediaItem(index)
+  }
+
+  override fun removeMediaItems(from: Int, to: Int) {
+    if (!mutationsLocked()) super.removeMediaItems(from, to)
+  }
+
+  override fun clearMediaItems() {
+    if (!mutationsLocked()) super.clearMediaItems()
+  }
 }

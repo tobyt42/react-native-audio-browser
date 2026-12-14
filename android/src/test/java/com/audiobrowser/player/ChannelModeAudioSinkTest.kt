@@ -41,7 +41,7 @@ class ChannelModeAudioSinkTest {
 
   private fun encodingReachingTheMixer(encoding: Int): Int? {
     val mixer = RecordingMixer()
-    val sink = channelModeAudioSink(RuntimeEnvironment.getApplication(), mixer)
+    val sink = playerAudioSink(RuntimeEnvironment.getApplication(), mixer)
     val format =
       Format.Builder()
         .setSampleMimeType(MimeTypes.AUDIO_RAW)
