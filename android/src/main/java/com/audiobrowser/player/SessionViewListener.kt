@@ -19,9 +19,9 @@ import androidx.media3.exoplayer.source.ForwardingTimeline
 /**
  * A session listener hearing the engine's events with [view]'s state and playing, and never its
  * errors, which [InterceptingPlayer.getPlayerError] hides: the session copies an event's own
- * arguments, so the view has to be in them. A state, playing, timeline or position it was already
- * told is not told again: the session pushes each one to legacy controllers whether or not it
- * changed. Every other event passes as it is.
+ * arguments, so state and command availability must come from the view. A state, playing, timeline
+ * or position it was already told is not told again: the session pushes each one to legacy
+ * controllers whether or not it changed. Every other event passes as it is.
  */
 internal class SessionViewListener(
   private val target: MediaPlayer.Listener,
@@ -87,7 +87,7 @@ internal class SessionViewListener(
     @Suppress("DEPRECATION") target.onLoadingChanged(isLoading)
 
   override fun onAvailableCommandsChanged(availableCommands: MediaPlayer.Commands) =
-    target.onAvailableCommandsChanged(availableCommands)
+    target.onAvailableCommandsChanged(view.availableCommands)
 
   override fun onTrackSelectionParametersChanged(parameters: TrackSelectionParameters) =
     target.onTrackSelectionParametersChanged(parameters)

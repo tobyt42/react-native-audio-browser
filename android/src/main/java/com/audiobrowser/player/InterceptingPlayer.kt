@@ -66,7 +66,7 @@ internal class InterceptingPlayer(
   private val mutationsLocked: () -> Boolean = { false },
 ) : ForwardingPlayer(player) {
 
-  private val recordingCommands =
+  private val restrictedCommands =
     intArrayOf(
       MediaPlayer.COMMAND_SEEK_IN_CURRENT_MEDIA_ITEM,
       MediaPlayer.COMMAND_SEEK_TO_DEFAULT_POSITION,
@@ -87,12 +87,12 @@ internal class InterceptingPlayer(
   override fun getAvailableCommands(): MediaPlayer.Commands {
     val commands = super.getAvailableCommands()
     if (!mutationsLocked()) return commands
-    return commands.buildUpon().apply { recordingCommands.forEach { remove(it) } }.build()
+    return commands.buildUpon().apply { restrictedCommands.forEach { remove(it) } }.build()
   }
 
   override fun isCommandAvailable(command: Int) = getAvailableCommands().contains(command)
 
-  fun refreshRecordingCommands() {
+  fun refreshRestrictedCommands() {
     val commands = availableCommands
     views.values.toList().forEach { it.onAvailableCommandsChanged(commands) }
   }

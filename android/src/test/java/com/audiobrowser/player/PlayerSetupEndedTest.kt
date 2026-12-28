@@ -11,10 +11,13 @@ import com.audiobrowser.silentWavUri
 import com.audiobrowser.util.TrackFactory
 import com.margelo.nitro.audiobrowser.Playback
 import com.margelo.nitro.audiobrowser.PlaybackState
+import com.margelo.nitro.audiobrowser.RepeatMode
 import java.time.Duration
 import java.util.concurrent.TimeUnit
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.fail
 import org.junit.Rule
 import org.junit.Test
@@ -132,6 +135,40 @@ class PlayerSetupEndedTest {
     player.play()
     assertEquals(0L, player.exoPlayer.currentPosition)
     idleUntil("playing") { player.playbackState == PlaybackState.PLAYING }
+  }
+
+  @Test
+  fun `a native host hold ends at the guide before repeat or queue advancement`() {
+    player.setup(PlayerSetupOptions())
+    disableAudio()
+    val src = folder.silentWavUri(Duration.ofMillis(500))
+    player.setQueue(
+      arrayOf(
+        TestFixtures.track(id = "guide", src = src),
+        TestFixtures.track(id = "next", src = src),
+      )
+    )
+    player.repeatMode = RepeatMode.TRACK
+    RecordingSessionLease.setSession(context, active = true, linked = true)
+    try {
+      player.prepare()
+      player.play()
+      idleUntil("host receives the end") { player.nativePlayback.ended }
+      assertEquals("guide", player.currentTrack?.id)
+      assertFalse(player.playWhenReady)
+      assertNull(RecordingSessionLease.captureSnapshot())
+      player.play()
+      assertFalse(player.playWhenReady)
+      assertEquals(
+        1,
+        shadowOf(context).broadcastIntents.count {
+          it.action == "com.audiobrowser.RECORDING_PLAYBACK" &&
+            it.getStringExtra("state") == "ended"
+        },
+      )
+    } finally {
+      RecordingSessionLease.setSession(context, active = false, linked = false)
+    }
   }
 
   private fun endAndRebuild(tracks: Int = 1) {

@@ -71,33 +71,41 @@ class PlayerCastTest {
   @After fun release() = player.destroy()
 
   @Test
-  fun `native capture follows Media3 buffering and recovery without an intent change`() {
-    player.recordingSession.set(active = true, linked = true)
+  fun `switching to a receiver terminates a local playback lease exactly once`() {
+    remote.endSession()
+    idleUntil("local guide") { player.localEngine.isActive }
+    player.setQueue(arrayOf(TestFixtures.track(id = "guide", src = "https://s/guide.mp3")))
+    player.setLoopRange(com.margelo.nitro.audiobrowser.LoopRange(2.0, 4.0))
+    val app = RuntimeEnvironment.getApplication()
+    RecordingSessionLease.setSession(app, active = true, linked = true)
+    assertTrue(RecordingSessionLease.captureSnapshot() != null)
     try {
-      receiver.readiness = MediaPlayer.STATE_BUFFERING
-      receiver.update()
-      idleUntil("buffering output") { !player.sessionPlayer.isPlaying }
-      assertEquals(
-        "paused",
-        shadowOf(RuntimeEnvironment.getApplication())
-          .broadcastIntents
-          .last { it.action == "com.audiobrowser.RECORDING_PLAYBACK" }
-          .getStringExtra("state"),
-      )
-      assertTrue(player.sessionPlayer.playWhenReady)
+      remote.startSession()
+      idleUntil("remote guide") { !player.localEngine.isActive }
       receiver.readiness = MediaPlayer.STATE_READY
       receiver.update()
-      idleUntil("recovered output") { player.sessionPlayer.isPlaying }
+      idle()
+      assertNull(RecordingSessionLease.captureSnapshot())
+      assertNull(RecordingSessionLease.outputDelayMillis())
+      remote.endSession()
+      idleUntil("local output again") { player.localEngine.isActive }
+      assertNull(RecordingSessionLease.captureSnapshot())
       assertEquals(
-        "playing",
-        shadowOf(RuntimeEnvironment.getApplication())
+        1,
+        shadowOf(app).broadcastIntents.count {
+          it.action == "com.audiobrowser.RECORDING_PLAYBACK" &&
+            it.getStringExtra("state") == "ended"
+        },
+      )
+      assertEquals(
+        "ended",
+        shadowOf(app)
           .broadcastIntents
           .last { it.action == "com.audiobrowser.RECORDING_PLAYBACK" }
           .getStringExtra("state"),
       )
-      assertTrue(player.sessionPlayer.playWhenReady)
     } finally {
-      player.recordingSession.set(active = false, linked = false)
+      RecordingSessionLease.setSession(app, active = false, linked = false)
     }
   }
 
@@ -116,9 +124,17 @@ class PlayerCastTest {
     val receiverVolume = receiver.volume
     val snapshot = RecordingSessionLease.playbackSnapshot()!!
     assertEquals(0.0, snapshot["localOutput"])
-    player.recordingSession.set(active = true, linked = true)
+    RecordingSessionLease.setSession(
+      RuntimeEnvironment.getApplication(),
+      active = true,
+      linked = true,
+    )
     assertNull(RecordingSessionLease.captureSnapshot())
-    player.recordingSession.set(active = false, linked = false)
+    RecordingSessionLease.setSession(
+      RuntimeEnvironment.getApplication(),
+      active = false,
+      linked = false,
+    )
     assertEquals(0.3, snapshot["volume"] as Double, 0.000001)
     val currentID = snapshot["nativeTrackID"] as String
     assertFalse(RecordingSessionLease.setPlaybackVolume(currentID, 0.5, null))

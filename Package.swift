@@ -42,6 +42,7 @@ let package = Package(
         "Player/PlayerCallbacks.swift",
         "Player/Player.swift",
         "Player/RecordingSessionLease.swift",
+        "Player/NativePlaybackControl.swift",
         "Player/SleepTimerManager.swift",
         "Player/VolumeFader.swift",
         "Player/PlaybackTimer.swift",

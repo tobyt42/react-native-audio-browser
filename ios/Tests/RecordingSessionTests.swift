@@ -9,7 +9,17 @@ struct RecordingSessionTests {
     let center = NotificationCenter()
     let retired = makePlayer(engine: MockPlayerEngine(), recordingCenter: center)
     try retired.setQueue([Track(id: "retired", src: "https://example.com/old")])
+    setSession(center, active: true, linked: true)
+    let events = NativeCaptureEvents()
+    let observer = center.addObserver(forName: RecordingSessionLease.playbackNotification, object: nil, queue: nil) {
+      if let state = $0.userInfo?["state"] as? String { events.append(state) }
+    }
+    defer { center.removeObserver(observer); setSession(center, active: false, linked: false) }
     let current = makePlayer(engine: MockPlayerEngine(), recordingCenter: center)
+    #expect(events.values == ["ended"])
+    #expect(!retired.nativePlayback.restrictions.timelineLocked)
+    #expect(!current.nativePlayback.restrictions.timelineLocked)
+    #expect(RecordingSessionLease.bridge(for: center).sessionHeld)
     try current.setQueue([Track(id: "current", src: "https://example.com/new")])
     let values = NSMutableDictionary()
     center.post(name: RecordingSessionLease.playbackSnapshotNotification, object: values)
@@ -24,11 +34,11 @@ struct RecordingSessionTests {
     let center = NotificationCenter()
     let engine = MockPlayerEngine()
     let player = makePlayer(engine: engine, recordingCenter: center)
-    defer { player.recordingSession.set(active: false, linked: false) }
+    defer { setSession(center, active: false, linked: false) }
     let guide = Track(id: "guide", src: "https://example.com/guide.m4a")
     let other = Track(id: "other", src: "https://example.com/other.m4a")
     try player.setQueue([guide, other])
-    player.recordingSession.set(active: true, linked: true)
+    setSession(center, active: true, linked: true)
     try player.skipTo(1)
     player.seek(to: 30)
     player.seek(by: 10)
@@ -49,7 +59,7 @@ struct RecordingSessionTests {
     #expect(engine.currentTime == 0)
     player.channelMode = .left
     #expect(player.channelMode == .left)
-    player.recordingSession.set(active: false, linked: false)
+    setSession(center, active: false, linked: false)
     try player.skipTo(1)
     #expect(player.currentTrack?.id == "other")
   }
@@ -59,7 +69,7 @@ struct RecordingSessionTests {
     let center = NotificationCenter()
     let engine = MockPlayerEngine()
     let player = makePlayer(engine: engine, recordingCenter: center)
-    defer { player.recordingSession.set(active: false, linked: false) }
+    defer { setSession(center, active: false, linked: false) }
     try player.setQueue([Track(id: "guide", src: "https://example.com/guide")])
     engine.hasItem = true
     engine.hasLoadedAsset = true
@@ -68,7 +78,7 @@ struct RecordingSessionTests {
     player.setPlayWhenReady(true)
     engine.onEvent?(.itemPrepared(likelyToKeepUp: true))
     engine.onEvent?(.timeControlStatus(.playing, waitingForNoItem: false))
-    player.recordingSession.set(active: true, linked: true)
+    setSession(center, active: true, linked: true)
     let events = NativeCaptureEvents()
     let observer = center.addObserver(forName: RecordingSessionLease.playbackNotification, object: nil, queue: nil) {
       if let state = $0.userInfo?["state"] as? String { events.append(state) }
@@ -86,24 +96,48 @@ struct RecordingSessionTests {
   }
 
   @Test @MainActor
+  func captureSnapshotReadsCurrentOutputBeforeQueuedObserverDelivery() throws {
+    let center = NotificationCenter()
+    let engine = MockPlayerEngine()
+    let player = makePlayer(engine: engine, recordingCenter: center)
+    try player.setQueue([Track(id: "guide", src: "https://example.com/guide")])
+    engine.hasItem = true
+    engine.hasLoadedAsset = true
+    player.setPlayWhenReady(true)
+    engine.emit(.itemPrepared(likelyToKeepUp: true))
+    engine.emit(.timeControlStatus(.playing, waitingForNoItem: false))
+    setSession(center, active: true, linked: true)
+    defer { setSession(center, active: false, linked: false) }
+    let values = NSMutableDictionary()
+    center.post(name: Notification.Name("AudioBrowserRecordingSnapshot"), object: values)
+    #expect(values["playing"] as? Double == 1)
+    // Changing the audio-session category at recorder startup can stall the engine before the
+    // queued KVO notification runs. The synchronous snapshot must use the current engine state.
+    engine.isPlaying = false
+    values.removeAllObjects()
+    center.post(name: Notification.Name("AudioBrowserRecordingSnapshot"), object: values)
+    #expect(values["playing"] as? Double == 0)
+  }
+
+  @Test @MainActor
   func queuedReleaseFollowsNativeCaptureNotifications() {
     let center = NotificationCenter()
-    let lease = RecordingSessionLease(center: center)
+    let lease = RecordingSessionLease.bridge(for: center)
     let releases = NativeCaptureEvents()
     let queue = DispatchQueue(label: "recording-session-release-test")
     let queued = DispatchSemaphore(value: 0)
     queue.async {
       queued.wait()
-      RecordingSessionLease.withoutActiveCapture { releases.append("released") }
+      lease.withoutHostSession { releases.append("released") }
     }
     center.post(name: RecordingSessionLease.sessionNotification, object: nil, userInfo: ["active": true, "linked": false])
-    #expect(lease.active)
+    #expect(lease.sessionHeld)
     queued.signal()
     queue.sync {}
     #expect(releases.values.isEmpty)
     center.post(name: RecordingSessionLease.sessionNotification, object: nil, userInfo: ["active": false, "linked": false])
-    #expect(!lease.active)
-    queue.sync { RecordingSessionLease.withoutActiveCapture { releases.append("released") } }
+    #expect(!lease.sessionHeld)
+    queue.sync { lease.withoutHostSession { releases.append("released") } }
     #expect(releases.values == ["released"])
   }
 
@@ -126,7 +160,7 @@ struct RecordingSessionTests {
     }
     let before = snapshot(RecordingSessionLease.playbackSnapshotNotification)
     #expect(before["nativeTrackID"] as? String == "expected")
-    #expect(!player.recordingSession.active && !player.recordingSession.linked)
+    #expect(!player.nativePlayback.restrictions.timelineLocked)
     #expect(volume("expected", 0.4))
     #expect(abs(engine.volume - 0.4) < 0.000001)
     engine.volume = 0.7
@@ -136,14 +170,26 @@ struct RecordingSessionTests {
     #expect(!volume("expected", 1, expected: 0.7))
     #expect(volume("switched", 1, expected: 0.7))
     #expect(engine.volume == 1)
-    player.recordingSession.set(active: true, linked: true)
-    defer { player.recordingSession.set(active: false, linked: false) }
+    setSession(center, active: true, linked: true)
+    defer { setSession(center, active: false, linked: false) }
     let started = snapshot(Notification.Name("AudioBrowserRecordingSnapshot"))
     #expect(started["nativeTrackID"] as? String == "switched")
     #expect(started["nativeTrackID"] as? String != before["nativeTrackID"] as? String)
+    let events = NativeCaptureEvents()
+    let observer = center.addObserver(forName: RecordingSessionLease.playbackNotification, object: nil, queue: nil) {
+      if let state = $0.userInfo?["state"] as? String { events.append(state) }
+    }
+    defer { center.removeObserver(observer) }
     engine.isAirPlayRoute = true
+    engine.emit(.outputChanged)
+    #expect(events.values == ["ended"])
     #expect(snapshot(Notification.Name("AudioBrowserRecordingSnapshot")).count == 0)
     #expect(snapshot(RecordingSessionLease.playbackSnapshotNotification)["localOutput"] as? Double == 0)
+    engine.isAirPlayRoute = false
+    player.handleOutputChanged()
+    engine.onEvent?(.timeControlStatus(.playing, waitingForNoItem: false))
+    #expect(events.values == ["ended"])
+    #expect(snapshot(Notification.Name("AudioBrowserRecordingSnapshot")).count == 0)
   }
 
   @Test @MainActor
@@ -151,11 +197,11 @@ struct RecordingSessionTests {
     let center = NotificationCenter()
     let engine = MockPlayerEngine()
     let player = makePlayer(engine: engine, recordingCenter: center)
-    defer { player.recordingSession.set(active: false, linked: false) }
+    defer { setSession(center, active: false, linked: false) }
     try player.setQueue([Track(id: "guide", src: "https://example.com/a"), Track(id: "next", src: "https://example.com/b")])
     player.repeatMode = .track
     player.setPlayWhenReady(true)
-    player.recordingSession.set(active: true, linked: true)
+    setSession(center, active: true, linked: true)
     engine.onEvent?(.itemPrepared(likelyToKeepUp: true))
     engine.onEvent?(.audioDidStart)
     engine.currentTime = 120
@@ -164,6 +210,10 @@ struct RecordingSessionTests {
     #expect(player.playWhenReady == false)
     #expect(player.state == .ended)
   }
+}
+
+@MainActor private func setSession(_ center: NotificationCenter, active: Bool, linked: Bool) {
+  center.post(name: RecordingSessionLease.sessionNotification, object: nil, userInfo: ["active": active, "linked": linked])
 }
 
 private final class NativeCaptureEvents: @unchecked Sendable {

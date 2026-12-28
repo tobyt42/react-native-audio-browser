@@ -37,6 +37,7 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.RuntimeEnvironment
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
+import org.robolectric.shadows.ShadowSystemClock
 
 // Robolectric's clock stands still, so a delayed message on ExoPlayer's playback thread never
 // runs: the audio track is disabled because an audio renderer can wait in BUFFERING on one. A
@@ -95,7 +96,7 @@ class PlayerSuppressionTest {
 
   @Test
   fun `native capture follows transient focus suppression and recovery without intent changes`() {
-    player.recordingSession.set(active = true, linked = true)
+    RecordingSessionLease.setSession(context, active = true, linked = true)
     try {
       focus(AudioManager.AUDIOFOCUS_LOSS_TRANSIENT)
       val paused =
@@ -113,7 +114,40 @@ class PlayerSuppressionTest {
       assertEquals("playing", resumed.getStringExtra("state"))
       assertTrue(player.exoPlayer.playWhenReady)
     } finally {
-      player.recordingSession.set(active = false, linked = false)
+      RecordingSessionLease.setSession(context, active = false, linked = false)
+    }
+  }
+
+  @Test
+  fun `native capture follows a local engine rebuffer without new play intent`() {
+    RecordingSessionLease.setSession(context, active = true, linked = true)
+    try {
+      // A retry can stop the underlying engine while keeping the session's play intent raised.
+      player.exoPlayer.stop()
+      idleUntil("no output") { !player.sessionPlayer.isPlaying }
+      assertTrue(player.exoPlayer.playWhenReady)
+      assertEquals(
+        "paused",
+        shadowOf(context)
+          .broadcastIntents
+          .last { it.action == "com.audiobrowser.RECORDING_PLAYBACK" }
+          .getStringExtra("state"),
+      )
+      player.exoPlayer.prepare()
+      idleUntil("actual output recovered") {
+        ShadowSystemClock.advanceBy(Duration.ofMillis(100))
+        player.sessionPlayer.isPlaying
+      }
+      assertTrue(player.exoPlayer.playWhenReady)
+      assertEquals(
+        "playing",
+        shadowOf(context)
+          .broadcastIntents
+          .last { it.action == "com.audiobrowser.RECORDING_PLAYBACK" }
+          .getStringExtra("state"),
+      )
+    } finally {
+      RecordingSessionLease.setSession(context, active = false, linked = false)
     }
   }
 

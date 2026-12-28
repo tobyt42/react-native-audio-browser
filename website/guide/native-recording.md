@@ -9,12 +9,19 @@ It does not record audio itself. The host must start its microphone service from
 foreground user action, select the microphone and output route, keep capture files
 recoverable, and finalize capture on interruptions.
 
+The recording adapter maps host requests onto temporary native playback restrictions
+and an iOS audio-session hold. The Player owns the restrictions; the host owns
+the recording lifecycle and policy.
+
 A session has `active` (microphone capture exists, even while paused) and `linked`
 (capture belongs to the current guide). Only a linked session refuses timeline and
 queue mutations. The lease remains active across pause and releases after capture
 ends. Volume, Channel Mode, play and pause remain available. The guide stops at its
 end before repeat or automatic queue advancement; the host receives `ended` and
-saves the take. An existing Loop Range is suspended and restored after capture.
+saves the take. An existing Loop Range is suspended and restored after capture
+while the local guide remains valid. A replacement Player ends the linked lease
+without inheriting its restrictions. The host must still release its audio-session
+hold on every terminal path.
 
 ## iOS native contract
 
@@ -52,8 +59,12 @@ Call static `captureSnapshot()` on the main looper immediately before native
 recording begins. It returns the same fields as iOS, or null without
 a linked lease. The class and entry points are kept under code shrinking.
 
-`outputDelayMillis()` returns a nullable estimate from the actual guide AudioTrack's
-system presentation timestamp and playback-head clock. It returns null while idle,
+Android timing observation is enabled through the existing `setupPlayer({ audioProcessing: true })` opt-in to the custom audio sink. With audio processing
+disabled, the upstream renderer and sink are used and timing observation is unavailable.
+Each engine owns its timing observer.
+
+`outputDelayMillis()` returns a nullable estimate from that engine's AudioTrack's
+system presentation timestamp and playback-head clock. It returns null during receiver playback, while idle,
 when the route supplies no timestamp or when the sample is invalid. It handles
 32-bit head wraparound and rejects old or implausible measurements. This is an
 estimate, not a guarantee about all Bluetooth hardware. Do not substitute allocated
@@ -83,6 +94,10 @@ hardware alignment still needs verification rather than a guessed Bluetooth valu
 Linked capture snapshots reject nonlocal outputs (Cast, Sonos and AirPlay); a
 receiver clock cannot be paired with the phone microphone and output delay. The
 host must refuse linked capture, while ordinary rehearsal recording stays available.
+A switch to a receiver during a linked lease emits a single `ended` event and
+invalidates capture snapshots for that lease, even if playback later returns to
+the phone. A replacement Player has the same terminal semantics. The host must
+finalize and release the lease; further native playback events cannot resume it.
 
 ## Read-only overlay playback and conditional gain
 

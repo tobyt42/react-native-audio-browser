@@ -134,7 +134,7 @@ class PlayerListener(private val player: Player) : MediaPlayer.Listener {
   }
 
   override fun onIsPlayingChanged(isPlaying: Boolean) {
-    player.publishRecordingPlayback()
+    player.publishNativePlayback()
     if (player.localEngine.isActive)
       player.retryLoop?.isPlayingChanged(isPlaying && !player.retryMasksPlaying)
   }
@@ -147,12 +147,12 @@ class PlayerListener(private val player: Player) : MediaPlayer.Listener {
 
   override fun onPlayWhenReadyChanged(playWhenReady: Boolean, reason: Int) {
     if (
-      player.recordingSession.linked &&
+      player.nativePlayback.restrictions.holdAtItemEnd &&
         reason == MediaPlayer.PLAY_WHEN_READY_CHANGE_REASON_END_OF_MEDIA_ITEM
     ) {
-      player.recordingSession.playback("ended")
+      player.nativePlayback.publish(NativePlaybackActivity.ENDED)
     } else {
-      player.publishRecordingPlayback()
+      player.publishNativePlayback()
     }
     if (
       reason == MediaPlayer.PLAY_WHEN_READY_CHANGE_REASON_END_OF_MEDIA_ITEM &&
@@ -190,7 +190,7 @@ class PlayerListener(private val player: Player) : MediaPlayer.Listener {
   }
 
   override fun onPlaybackStateChanged(playbackState: Int) {
-    player.publishRecordingPlayback()
+    player.publishNativePlayback()
     // The engine's own state: InterceptingPlayer also sends its view here.
     val engineState = player.sessionPlayer.playbackState
     val left = lastEngineState == MediaPlayer.STATE_IDLE && engineState != MediaPlayer.STATE_IDLE
@@ -214,6 +214,7 @@ class PlayerListener(private val player: Player) : MediaPlayer.Listener {
 
   override fun onEvents(media3Player: MediaPlayer, events: MediaPlayer.Events) {
     val local = player.localEngine.isActive
+    player.nativePlayback.outputChanged(local)
     if (local != localActive) {
       localActive = local
       // The retry loop never acts on a remote output; the phone taking over is a new Load.

@@ -61,6 +61,30 @@ class SessionViewListenerTest {
   }
 
   @Test
+  fun `reports the restricted view commands when the underlying engine updates its commands`() {
+    val engineCommands =
+      MediaPlayer.Commands.Builder()
+        .add(MediaPlayer.COMMAND_PLAY_PAUSE)
+        .add(MediaPlayer.COMMAND_SEEK_IN_CURRENT_MEDIA_ITEM)
+        .build()
+    val restricted = MediaPlayer.Commands.Builder().add(MediaPlayer.COMMAND_PLAY_PAUSE).build()
+    `when`(view.currentTimeline).thenReturn(Timeline.EMPTY)
+    `when`(view.availableCommands).thenReturn(restricted)
+    val reported = mutableListOf<MediaPlayer.Commands>()
+    val listener =
+      SessionViewListener(
+        object : MediaPlayer.Listener {
+          override fun onAvailableCommandsChanged(availableCommands: MediaPlayer.Commands) {
+            reported += availableCommands
+          }
+        },
+        view,
+      )
+    listener.onAvailableCommandsChanged(engineCommands)
+    assertEquals(listOf(restricted), reported)
+  }
+
+  @Test
   fun `tells the view's state once each time it moves`() {
     `when`(view.playbackState).thenReturn(MediaPlayer.STATE_BUFFERING)
     val listener = listener()

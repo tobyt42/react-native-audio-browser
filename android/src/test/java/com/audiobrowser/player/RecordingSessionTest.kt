@@ -13,6 +13,7 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.RuntimeEnvironment
+import org.robolectric.Shadows.shadowOf
 
 @RunWith(RobolectricTestRunner::class)
 class RecordingSessionTest {
@@ -21,7 +22,7 @@ class RecordingSessionTest {
 
   @After
   fun release() {
-    player.recordingSession.set(active = false, linked = false)
+    RecordingSessionLease.setSession(app, active = false, linked = false)
     player.destroy()
   }
 
@@ -31,7 +32,7 @@ class RecordingSessionTest {
     val guide = TestFixtures.track(id = "guide")
     val other = TestFixtures.track(id = "other")
     player.setQueue(arrayOf(guide, other))
-    player.recordingSession.set(active = true, linked = true)
+    RecordingSessionLease.setSession(app, active = true, linked = true)
     player.skipTo(1)
     player.next()
     player.previous()
@@ -45,7 +46,7 @@ class RecordingSessionTest {
     assertEquals(1f, player.playbackSpeed)
     player.channelMode = ChannelMode.LEFT
     assertEquals(ChannelMode.LEFT, player.channelMode)
-    player.recordingSession.set(active = false, linked = false)
+    RecordingSessionLease.setSession(app, active = false, linked = false)
     player.skipTo(1)
     assertEquals("other", player.currentTrack?.id)
   }
@@ -54,7 +55,7 @@ class RecordingSessionTest {
   fun `external controllers cannot bypass linked capture locks`() {
     player.setup(PlayerSetupOptions())
     player.setQueue(arrayOf(TestFixtures.track(id = "guide"), TestFixtures.track(id = "other")))
-    player.recordingSession.set(active = true, linked = true)
+    RecordingSessionLease.setSession(app, active = true, linked = true)
     val remote = player.forwardingPlayer
     remote.seekToNextMediaItem()
     remote.seekTo(1, 1000)
@@ -81,7 +82,7 @@ class RecordingSessionTest {
     )
     val before = RecordingSessionLease.playbackSnapshot()!!
     assertEquals("expected", before["nativeTrackID"])
-    assertFalse(player.recordingSession.active)
+    assertFalse(player.nativePlayback.restrictions.timelineLocked)
     assertTrue(RecordingSessionLease.setPlaybackVolume("expected", 0.4, null))
     assertEquals(0.4, player.exoPlayer.volume.toDouble(), 0.000001)
     player.exoPlayer.volume = 0.7f
@@ -91,7 +92,7 @@ class RecordingSessionTest {
     assertFalse(RecordingSessionLease.setPlaybackVolume("expected", 1.0, 0.7))
     assertTrue(RecordingSessionLease.setPlaybackVolume("switched", 1.0, 0.7))
     assertEquals(1f, player.exoPlayer.volume)
-    player.recordingSession.set(active = true, linked = true)
+    RecordingSessionLease.setSession(app, active = true, linked = true)
     val actual = RecordingSessionLease.captureSnapshot()!!
     assertEquals("switched", actual["nativeTrackID"])
     assertNotEquals(before["nativeTrackID"], actual["nativeTrackID"])
@@ -102,11 +103,22 @@ class RecordingSessionTest {
   fun `replaced players cannot supply native snapshots or gain commands`() {
     player.setup(PlayerSetupOptions())
     player.setQueue(arrayOf(TestFixtures.track(id = "retired")))
+    RecordingSessionLease.setSession(app, active = true, linked = true)
     val replacement = Player(app)
     try {
       replacement.setup(PlayerSetupOptions())
       replacement.setQueue(arrayOf(TestFixtures.track(id = "current")))
       assertEquals("current", RecordingSessionLease.playbackSnapshot()!!["nativeTrackID"])
+      assertFalse(player.nativePlayback.restrictions.timelineLocked)
+      assertFalse(replacement.nativePlayback.restrictions.timelineLocked)
+      assertNull(RecordingSessionLease.captureSnapshot())
+      assertEquals(
+        1,
+        shadowOf(app).broadcastIntents.count {
+          it.action == "com.audiobrowser.RECORDING_PLAYBACK" &&
+            it.getStringExtra("state") == "ended"
+        },
+      )
       assertFalse(RecordingSessionLease.setPlaybackVolume("retired", 0.2, null))
       player.destroy()
       assertTrue(RecordingSessionLease.setPlaybackVolume("current", 0.4, null))
@@ -115,6 +127,36 @@ class RecordingSessionTest {
       replacement.destroy()
     }
     assertNull(RecordingSessionLease.playbackSnapshot())
+  }
+
+  @Test
+  fun `output timing is opt-in and belongs to the engine generation`() {
+    player.setup(PlayerSetupOptions())
+    assertNull(player.outputTiming)
+    assertNull(RecordingSessionLease.outputDelayMillis())
+    player.setup(PlayerSetupOptions(audioProcessing = true))
+    val first = player.outputTiming
+    assertNotNull(first)
+    player.setup(PlayerSetupOptions(audioProcessing = true, playBuffer = 5000.0))
+    assertNotNull(player.outputTiming)
+    assertNotSame(first, player.outputTiming)
+    player.setup(PlayerSetupOptions())
+    assertNull(player.outputTiming)
+  }
+
+  @Test
+  fun `engine reconfiguration waits for the host to release timeline restrictions`() {
+    player.setup(PlayerSetupOptions())
+    player.setQueue(arrayOf(TestFixtures.track(id = "guide")))
+    val engine = player.exoPlayer
+    RecordingSessionLease.setSession(app, active = true, linked = true)
+    player.setup(PlayerSetupOptions(audioProcessing = true))
+    assertSame(engine, player.exoPlayer)
+    assertTrue(engine.pauseAtEndOfMediaItems)
+    RecordingSessionLease.setSession(app, active = false, linked = false)
+    player.rebuildIfDue()
+    assertNotSame(engine, player.exoPlayer)
+    assertFalse(player.exoPlayer.pauseAtEndOfMediaItems)
   }
 
   @Test

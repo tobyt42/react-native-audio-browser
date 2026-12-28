@@ -1,91 +1,85 @@
 import Foundation
 
 // Notification delivery and the host's read both run synchronously on the main queue.
-private struct CaptureSnapshotResponse: @unchecked Sendable { let values: NSMutableDictionary }
+private struct SnapshotResponse: @unchecked Sendable { let values: NSMutableDictionary }
 
-private final class RecordingCaptureActivity: @unchecked Sendable {
+/// The app-wide AVAudioSession must remain owned by the host while it uses input.
+private final class HostAudioSessionHold: @unchecked Sendable {
   private let lock = NSLock()
-  private var active = false
+  private var held = false
 
-  func set(_ active: Bool) {
+  func set(_ held: Bool) {
     lock.lock()
     defer { lock.unlock() }
-    self.active = active
+    self.held = held
   }
 
-  func withoutCapture(_ release: () -> Void) {
+  func withoutHold(_ action: () -> Void) {
     lock.lock()
     defer { lock.unlock() }
-    if !active { release() }
+    if !held { action() }
   }
 }
 
-/// Native capture ownership, independent of JavaScript timers and mounted screens.
+/// Compatibility adapter for the host recorder. Playback restrictions belong to the current
+/// Player, whereas the audio-session hold belongs to the host and survives player replacement.
 @MainActor
 @objc(RNABRecordingSessionLease)
 public final class RecordingSessionLease: NSObject {
-  private nonisolated static let activity = RecordingCaptureActivity()
-  private static var current = (active: false, linked: false)
-  private static let playbackOwners = NSMapTable<NotificationCenter, RecordingSessionLease>.weakToWeakObjects()
   static let sessionNotification = Notification.Name("AudioBrowserRecordingSession")
   static let playbackSnapshotNotification = Notification.Name("AudioBrowserPlaybackSnapshot")
   static let playbackVolumeNotification = Notification.Name("AudioBrowserPlaybackVolume")
   static let playbackNotification = Notification.Name("AudioBrowserRecordingPlayback")
-  private(set) var active = false
-  private(set) var linked = false
-  var onChange: ((_ wasLinked: Bool) -> Void)?
-  var snapshot: (() -> [String: Any])? {
-    didSet {
-      if snapshot != nil { Self.playbackOwners.setObject(self, forKey: center) }
-    }
+
+  static let shared = RecordingSessionLease(center: .default)
+  private static let adapters = NSMapTable<NotificationCenter, RecordingSessionLease>.weakToWeakObjects()
+
+  static func bridge(for center: NotificationCenter) -> RecordingSessionLease {
+    if center === NotificationCenter.default { return shared }
+    if let adapter = adapters.object(forKey: center) { return adapter }
+    let adapter = RecordingSessionLease(center: center)
+    adapters.setObject(adapter, forKey: center)
+    return adapter
   }
 
-  var applyVolume: ((_ nativeTrackID: String, _ volume: Double, _ expectedCurrentVolume: Double?) -> Bool)?
+  private nonisolated let hold = HostAudioSessionHold()
   private let center: NotificationCenter
-  private var lastPlayback: String?
+  private weak var owner: NativePlaybackControl?
+  private(set) var sessionHeld = false
+  var timelineLocked: Bool { owner?.restrictions.timelineLocked == true }
+  let holdChanged = Emitter<Void>()
+  let restrictionsChanged = Emitter<Void>()
   private nonisolated(unsafe) var observers: [NSObjectProtocol] = []
 
-  override public convenience init() {
-    self.init(center: .default)
-  }
-
-  init(center: NotificationCenter) {
+  private init(center: NotificationCenter) {
     self.center = center
     super.init()
-    active = Self.current.active
-    linked = Self.current.linked
     observers.append(center.addObserver(forName: Self.sessionNotification, object: nil, queue: .main) { [weak self] notification in
       let active = notification.userInfo?["active"] as? Bool ?? false
       let linked = notification.userInfo?["linked"] as? Bool ?? false
-      MainActor.assumeIsolated {
-        Self.activity.set(active)
-        Self.current = (active, active && linked)
-        self?.set(active: active, linked: linked)
-      }
+      MainActor.assumeIsolated { self?.setSession(active: active, linked: linked) }
     })
     for (name, requireLease) in [(Notification.Name("AudioBrowserRecordingSnapshot"), true), (Self.playbackSnapshotNotification, false)] {
       observers.append(center.addObserver(forName: name, object: nil, queue: .main) { [weak self] notification in
         guard let values = notification.object as? NSMutableDictionary else { return }
-        let response = CaptureSnapshotResponse(values: values)
+        let response = SnapshotResponse(values: values)
         MainActor.assumeIsolated {
-          guard let self, Self.playbackOwners.object(forKey: self.center) === self, !requireLease || self.linked, let snapshot = self.snapshot else { return }
-          let values = snapshot()
-          guard !requireLease || values["localOutput"] as? Double == 1 else { return }
-          response.values.addEntries(from: values)
+          guard let owner = self?.owner, let snapshot = owner.access?.snapshot() else { return }
+          if requireLease, !owner.restrictions.timelineLocked || owner.ended || !snapshot.localOutput || snapshot.trackID.isEmpty { return }
+          response.values.addEntries(from: snapshot.hostValues)
         }
       })
     }
     observers.append(center.addObserver(forName: Self.playbackVolumeNotification, object: nil, queue: .main) { [weak self] notification in
       guard let values = notification.object as? NSMutableDictionary else { return }
-      let response = CaptureSnapshotResponse(values: values)
+      let response = SnapshotResponse(values: values)
       let id = values["nativeTrackID"] as? String
       let volume = values["volume"] as? Double
       let expected = values["expectedCurrentVolume"] as? Double
       let validExpected = values["expectedCurrentVolume"] == nil || expected != nil
       MainActor.assumeIsolated {
-        guard let self, Self.playbackOwners.object(forKey: self.center) === self, let applyVolume = self.applyVolume else { return }
-        guard validExpected, let id, let volume else { response.values["applied"] = false; return }
-        response.values["applied"] = applyVolume(id, volume, expected)
+        guard validExpected, let id, let volume, let access = self?.owner?.access else { response.values["applied"] = false; return }
+        response.values["applied"] = access.applyVolume(id, volume, expected)
       }
     })
   }
@@ -94,24 +88,44 @@ public final class RecordingSessionLease: NSObject {
     observers.forEach(center.removeObserver)
   }
 
-  /// Serializes a queued session release with the host claiming capture, before it activates input.
-  nonisolated static func withoutActiveCapture(_ release: () -> Void) {
-    activity.withoutCapture(release)
+  func attach(_ control: NativePlaybackControl) {
+    let wasLocked = timelineLocked
+    owner?.detach()
+    owner = control
+    control.onActivity = { [weak self] activity in
+      self?.center.post(name: Self.playbackNotification, object: nil, userInfo: ["state": activity.rawValue])
+    }
+    if wasLocked { restrictionsChanged.emit(()) }
   }
 
-  func set(active: Bool, linked: Bool) {
-    let linked = active && linked
-    guard self.active != active || self.linked != linked else { return }
-    let wasLinked = self.linked
-    self.active = active
-    self.linked = linked
-    lastPlayback = nil
-    onChange?(wasLinked)
+  func detach(_ control: NativePlaybackControl) {
+    guard owner === control else { return }
+    let wasLocked = timelineLocked
+    control.detach()
+    owner = nil
+    if wasLocked { restrictionsChanged.emit(()) }
   }
 
-  func playback(_ state: String) {
-    guard Self.playbackOwners.object(forKey: center) === self, linked, lastPlayback != "ended", lastPlayback != state else { return }
-    lastPlayback = state
-    center.post(name: Self.playbackNotification, object: nil, userInfo: ["state": state])
+  /// Serialize a queued session release or activation with the host's acquisition.
+  nonisolated func withoutHostSession(_ action: () -> Void) {
+    hold.withoutHold(action)
+  }
+
+  private func setSession(active: Bool, linked: Bool) {
+    let previousHold = sessionHeld
+    let previousLock = timelineLocked
+    hold.set(active)
+    sessionHeld = active
+    owner?.restrict(active && linked ? PlaybackRestrictions(timelineLocked: true, holdAtItemEnd: true, localOutputOnly: true) : PlaybackRestrictions())
+    if previousHold != sessionHeld { holdChanged.emit(()) }
+    if previousLock != timelineLocked { restrictionsChanged.emit(()) }
+  }
+}
+
+private extension NativePlaybackSnapshot {
+  var hostValues: [String: Any] {
+    ["startPositionSeconds": positionSeconds, "playbackSpeed": speed, "playing": playing ? 1.0 : 0.0,
+     "nativeTrackID": trackID, "state": state.stringValue, "volume": volume, "localOutput": localOutput ? 1.0 : 0.0,
+     "positionClock": "player"]
   }
 }

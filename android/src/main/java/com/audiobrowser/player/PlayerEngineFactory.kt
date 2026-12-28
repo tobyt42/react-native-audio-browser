@@ -29,6 +29,7 @@ internal class PlayerEngine(
   val loadControl: DynamicLoadControl,
   val mediaFactory: MediaFactory,
   val exoPlayer: ExoPlayer,
+  val outputTiming: OutputTiming?,
 )
 
 /**
@@ -44,31 +45,30 @@ internal fun bufferConfig(options: PlayerSetupOptions): BufferConfig =
     backBufferMs = options.backBuffer.toInt(),
   )
 
-/**
- * The default sink, retaining the actual AudioTrack for native presentation timing. With a
- * [channelMixer], it starts the processor chain and float output is disabled, so linear PCM is
- * converted to 16-bit before mixing. Without a mixer, the renderer's float-output choice remains.
- * Encoded offload/passthrough skips processors independently of timing observation.
- */
-internal fun playerAudioSink(
+/** The opted-in Channel Mode sink, with optional observation of its own AudioTrack. */
+internal fun channelModeAudioSink(
   context: Context,
-  channelMixer: ChannelMixer?,
+  channelMixer: ChannelMixer,
   enableAudioOutputPlaybackParams: Boolean = false,
-  enableFloatOutput: Boolean = false,
+  outputTiming: OutputTiming? = null,
 ): AudioSink =
   DefaultAudioSink.Builder(context)
-    .setEnableFloatOutput(channelMixer == null && enableFloatOutput)
+    .setEnableFloatOutput(false)
     .setEnableAudioOutputPlaybackParameters(enableAudioOutputPlaybackParams)
-    .setAudioTrackProvider { config, attributes, sessionId, context ->
-      DefaultAudioSink.AudioTrackProvider.DEFAULT.getAudioTrack(
-          config,
-          attributes,
-          sessionId,
-          context,
-        )
-        .also { RecordingSessionLease.audioTrack = it }
+    .setAudioProcessors(arrayOf(channelMixer))
+    .apply {
+      if (outputTiming != null) {
+        setAudioTrackProvider { config, attributes, sessionId, context ->
+          DefaultAudioSink.AudioTrackProvider.DEFAULT.getAudioTrack(
+              config,
+              attributes,
+              sessionId,
+              context,
+            )
+            .also(outputTiming::observe)
+        }
+      }
     }
-    .apply { if (channelMixer != null) setAudioProcessors(arrayOf(channelMixer)) }
     .build()
 
 /**
@@ -86,15 +86,20 @@ internal fun buildPlayerEngine(
   isCurrent: (MediaItem) -> Boolean,
   resolveMediaConfig: (url: String, track: Track) -> MediaRequestConfig?,
 ): PlayerEngine {
+  // audioProcessing is the existing opt-in to a custom sink. Ordinary playback uses Media3's
+  // default renderer unchanged. Choir already opts in to this path for Channel Mode.
+  val outputTiming = if (channelMixer != null) OutputTiming() else null
   val renderer =
-    object : DefaultRenderersFactory(context) {
-      override fun buildAudioSink(
-        context: Context,
-        enableFloatOutput: Boolean,
-        enableAudioOutputPlaybackParams: Boolean,
-      ): AudioSink =
-        playerAudioSink(context, channelMixer, enableAudioOutputPlaybackParams, enableFloatOutput)
-    }
+    if (channelMixer == null) DefaultRenderersFactory(context)
+    else
+      object : DefaultRenderersFactory(context) {
+        override fun buildAudioSink(
+          context: Context,
+          enableFloatOutput: Boolean,
+          enableAudioOutputPlaybackParams: Boolean,
+        ): AudioSink =
+          channelModeAudioSink(context, channelMixer, enableAudioOutputPlaybackParams, outputTiming)
+      }
   renderer.setExtensionRendererMode(DefaultRenderersFactory.EXTENSION_RENDERER_MODE_PREFER)
 
   val bandwidthMeter = DefaultBandwidthMeter.Builder(context).build()
@@ -138,7 +143,7 @@ internal fun buildPlayerEngine(
     true, // handle audio focus
   )
 
-  return PlayerEngine(loadControl, mediaFactory, exoPlayer)
+  return PlayerEngine(loadControl, mediaFactory, exoPlayer, outputTiming)
 }
 
 /**

@@ -1,35 +1,42 @@
-# A native recording lease coordinates the host recorder
+# Native playback coordination supports a host recorder
 
 **Status:** proposed.
 
-A host may capture its microphone while AudioBrowser plays a guide. The capture
-must follow pause and resume while JavaScript is suspended. Lock-screen, headset,
-CarPlay and Android Auto commands must not replace the guide, seek, change speed,
-repeat or edit the queue during a linked capture. JavaScript event observers
-cannot enforce that: native callers and automatic queue advancement bypass them.
+Choir records a microphone take while AudioBrowser plays a guide. The take must
+follow playback when JavaScript is suspended. System media commands and automatic
+queue advancement reach the native player directly, so a JavaScript-only take
+session cannot protect the playback timeline.
 
-A native recording lease therefore protects the common Player mutation boundary,
-with an additional guard on Android's session ForwardingPlayer. A linked lease
-suspends Loop Range without seeking, holds at the guide's end before queue
-advance/repeat, and restores the range after capture. Volume and Channel Mode stay
-available. An unlinked microphone capture holds only iOS audio-session ownership.
+The native Player owns temporary playback restrictions: lock timeline and queue
+mutations, hold at the active item's end, and require a local output for an
+operation using the player's clock. These are native playback capabilities. A
+hold at item end suspends Loop Range and restores it on release while the local
+guide remains valid. Volume and Channel Mode remain available. Native playback
+activity reports pause, recovery and end; a remote handover or player replacement
+terminates a local-output-dependent operation. Restrictions belong to one Player
+and are never inherited by its successor. During a timeline lock Android defers
+engine reconfiguration until release.
 
-The host retains ownership of microphone permissions, recording, files, foreground
-service and notifications. The lease creates no additional audio focus or media
-session. iOS stops scheduling audio-session release and applying playback category
-while capture owns the session; the host sets and restores its recording category.
+An independent typed playback access interface provides coherent snapshots and
+identity-conditional local gain for overlays, without taking restrictions. A thin
+recording adapter translates Choir's existing active/linked requests, typed
+snapshots and activity into its native notification/reflection protocol. This
+keeps the host's existing binary integration while concentrating its protocol in
+one place on each platform.
 
-The native host contract uses synchronous main-thread notifications on iOS and a
-main-looper native entry point on Android. Playback state follows actual output, buffering and suppression/recovery natively,
-without JavaScript. Capture snapshots include identity for validation before input
-starts. Read-only overlay snapshots take no capture lease; conditional local gain
-restoration uses current identity and a compare-and-set to preserve later edits. The exact contract is in the recording guide. Runtime support detection
-lets hosts refuse linked capture safely on an older installed player binary.
+The host owns microphone permissions, routing, recording, files, service and
+interruption recovery. RNAB creates no second media session or audio focus. On
+iOS the host holds the app-wide audio session independently of the current Player;
+RNAB defers category and activation changes while it is held and reapplies its
+latest configuration after release.
 
-Android route delay is an estimate from the actual guide AudioTrack's public
-presentation timestamp and playback-head clock. It is unavailable when the system
-has no valid sample. Buffer size and a guessed Bluetooth constant are not latency.
-Physical devices still decide route accuracy and synchronization quality.
+Android's existing `audioProcessing` opt-in selects the custom sink. Only that
+sink observes its own AudioTrack for a nullable presentation-time delay estimate.
+Unrestricted playback without audio processing uses the upstream renderer and
+sink. Rebuilding the engine creates a new timing observer, and receiver playback,
+idle playback and unavailable measurements return no delay. Buffer size and an
+assumed Bluetooth constant are not measurements. Acoustic synchronisation still
+requires physical-device verification.
 
-This is a fork-only integration for Choir's device-local takes. It changes no
-TypeScript/Nitro API, and has not been offered upstream.
+This is a fork-only integration, with no change to the TypeScript/Nitro API. See
+[the native host contract](../../website/guide/native-recording.md).

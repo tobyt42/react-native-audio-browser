@@ -2,168 +2,112 @@ package com.audiobrowser.player
 
 import android.content.Context
 import android.content.Intent
-import android.media.AudioTimestamp
-import android.media.AudioTrack
 import android.os.Handler
 import android.os.Looper
 import androidx.annotation.Keep
 import java.lang.ref.WeakReference
-import java.util.concurrent.CountDownLatch
+import java.util.Locale
+import java.util.concurrent.FutureTask
 
-/** A host microphone capture lease; no media session or audio focus is created. */
+/** Compatibility adapter for a native host recorder. The Player owns its playback restrictions. */
 @Keep
-class RecordingSessionLease(
-  private val context: Context,
-  private val changed: (wasLinked: Boolean, linked: Boolean) -> Unit,
-  private val snapshot: () -> Map<String, Any> = { emptyMap() },
-  private val applyVolume: (String, Double, Double?) -> Boolean = { _, _, _ -> false },
-) {
-  var active = false
-    private set
+object RecordingSessionLease {
+  private const val PLAYBACK = "com.audiobrowser.RECORDING_PLAYBACK"
+  private var current = WeakReference<NativePlaybackControl>(null)
+  private var packageName: String? = null
 
-  var linked = false
-    private set
-
-  private var lastPlayback: String? = null
-
-  init {
-    active = latestActive
-    linked = latestLinked
-    current = WeakReference(this)
-  }
-
-  fun set(active: Boolean, linked: Boolean) {
-    val linked = active && linked
-    if (this.active == active && this.linked == linked) return
-    val wasLinked = this.linked
-    this.active = active
-    this.linked = linked
-    lastPlayback = null
-    changed(wasLinked, linked)
-  }
-
-  fun playback(state: String) {
-    if (current.get() !== this || !linked || lastPlayback == "ended" || state == lastPlayback)
-      return
-    lastPlayback = state
-    context.sendBroadcast(Intent(PLAYBACK).setPackage(context.packageName).putExtra("state", state))
-  }
-
-  fun destroy() {
-    if (current.get() === this) {
-      playback("ended")
-      current.clear()
+  internal fun attach(context: Context, control: NativePlaybackControl) {
+    current.get()?.detach()
+    current = WeakReference(control)
+    packageName = context.packageName
+    control.onActivity = { activity ->
+      context.sendBroadcast(
+        Intent(PLAYBACK)
+          .setPackage(context.packageName)
+          .putExtra("state", activity.name.lowercase(Locale.ROOT))
+      )
     }
   }
 
-  companion object {
-    private const val PLAYBACK = "com.audiobrowser.RECORDING_PLAYBACK"
-    private var current = WeakReference<RecordingSessionLease>(null)
-    private var latestActive = false
-    private var latestLinked = false
-    @Volatile internal var audioTrack: AudioTrack? = null
+  internal fun detach(control: NativePlaybackControl) {
+    if (current.get() !== control) return
+    control.detach()
+    current.clear()
+    packageName = null
+  }
 
-    /**
-     * Native hosts call this before starting capture, so remote commands cannot race a broadcast.
-     */
-    @JvmStatic
-    fun setSession(context: Context, active: Boolean, linked: Boolean) {
-      val update = {
-        latestActive = active
-        latestLinked = active && linked
-        current.get()?.let {
-          if (it.context.packageName == context.packageName) it.set(active, linked)
-        }
+  /** A linked lease applies only to the current player, never its replacement. */
+  @JvmStatic
+  fun setSession(context: Context, active: Boolean, linked: Boolean) {
+    onMain {
+      if (context.packageName == packageName) {
+        val restrictions =
+          if (active && linked)
+            PlaybackRestrictions(
+              timelineLocked = true,
+              holdAtItemEnd = true,
+              localOutputOnly = true,
+            )
+          else PlaybackRestrictions()
+        current.get()?.restrict(restrictions)
       }
-      if (Looper.myLooper() == Looper.getMainLooper()) update()
-      else {
-        val finished = CountDownLatch(1)
-        Handler(Looper.getMainLooper()).post {
-          try {
-            update()
-          } finally {
-            finished.countDown()
-          }
-        }
-        finished.await()
-      }
-    }
-
-    @JvmStatic
-    fun captureSnapshot(): Map<String, Any>? {
-      check(Looper.myLooper() == Looper.getMainLooper()) {
-        "Capture snapshots require the player looper"
-      }
-      return current
-        .get()
-        ?.takeIf { it.linked }
-        ?.snapshot
-        ?.invoke()
-        ?.takeIf { it["localOutput"] == 1.0 }
-    }
-
-    @JvmStatic
-    fun playbackSnapshot(): Map<String, Any>? {
-      check(Looper.myLooper() == Looper.getMainLooper()) {
-        "Playback snapshots require the player looper"
-      }
-      return current.get()?.snapshot?.invoke()?.takeIf { it.isNotEmpty() }
-    }
-
-    @JvmStatic
-    fun setPlaybackVolume(
-      expectedNativeTrackID: String,
-      volume: Double,
-      expectedCurrentVolume: Double?,
-    ): Boolean {
-      check(Looper.myLooper() == Looper.getMainLooper()) {
-        "Playback volume requires the player looper"
-      }
-      return current
-        .get()
-        ?.applyVolume
-        ?.invoke(expectedNativeTrackID, volume, expectedCurrentVolume) == true
-    }
-
-    /**
-     * Estimate from the actual guide output's system presentation clock; unavailable stays null.
-     */
-    @JvmStatic
-    fun outputDelayMillis(): Double? {
-      val track = audioTrack ?: return null
-      return try {
-        if (track.playState != AudioTrack.PLAYSTATE_PLAYING) return null
-        val timestamp = AudioTimestamp()
-        if (!track.getTimestamp(timestamp)) return null
-        presentationDelayMillis(
-          track.playbackHeadPosition.toLong() and 0xffffffffL,
-          timestamp.framePosition and 0xffffffffL,
-          timestamp.nanoTime,
-          System.nanoTime(),
-          track.sampleRate.toDouble() * track.playbackParams.speed,
-        )
-      } catch (_: IllegalStateException) {
-        null
-      }
+      Unit
     }
   }
-}
 
-/** AudioTimestamp may describe future presentation; the head clock is ahead by the route delay. */
-internal fun presentationDelayMillis(
-  head: Long,
-  frame: Long,
-  nanoTime: Long,
-  now: Long,
-  framesPerSecond: Double,
-): Double? {
-  if (
-    !framesPerSecond.isFinite() ||
-      framesPerSecond <= 0 ||
-      kotlin.math.abs(now - nanoTime) > 2_000_000_000L
-  )
-    return null
-  val distance = ((head - frame + 0x80000000L) and 0xffffffffL) - 0x80000000L
-  val delay = distance * 1000.0 / framesPerSecond - (now - nanoTime) / 1_000_000.0
-  return delay.takeIf { it.isFinite() && it >= -5 && it <= 2000 }?.coerceAtLeast(0.0)
+  @JvmStatic
+  fun captureSnapshot(): Map<String, Any>? {
+    checkMain()
+    val owner = current.get() ?: return null
+    if (!owner.restrictions.timelineLocked || owner.ended) return null
+    return owner.access.snapshot()?.takeIf { it.localOutput && it.trackID.isNotEmpty() }?.asMap()
+  }
+
+  @JvmStatic
+  fun playbackSnapshot(): Map<String, Any>? {
+    checkMain()
+    return current.get()?.access?.snapshot?.invoke()?.asMap()
+  }
+
+  @JvmStatic
+  fun setPlaybackVolume(
+    expectedNativeTrackID: String,
+    volume: Double,
+    expectedCurrentVolume: Double?,
+  ): Boolean {
+    checkMain()
+    return current
+      .get()
+      ?.access
+      ?.applyVolume
+      ?.invoke(expectedNativeTrackID, volume, expectedCurrentVolume) == true
+  }
+
+  @JvmStatic
+  fun outputDelayMillis(): Double? = onMain { current.get()?.access?.outputDelayMillis?.invoke() }
+
+  private fun NativePlaybackSnapshot.asMap(): Map<String, Any> =
+    mapOf(
+      "startPositionSeconds" to positionSeconds,
+      "playbackSpeed" to speed,
+      "playing" to if (playing) 1.0 else 0.0,
+      "nativeTrackID" to trackID,
+      "state" to state.name.lowercase(Locale.ROOT),
+      "volume" to volume,
+      "localOutput" to if (localOutput) 1.0 else 0.0,
+      "positionClock" to "presentation",
+    )
+
+  private fun checkMain() {
+    check(Looper.myLooper() == Looper.getMainLooper()) {
+      "Native playback access requires the player looper"
+    }
+  }
+
+  private fun <T> onMain(block: () -> T): T {
+    if (Looper.myLooper() == Looper.getMainLooper()) return block()
+    val task = FutureTask(block)
+    check(Handler(Looper.getMainLooper()).post(task)) { "Player looper is unavailable" }
+    return task.get()
+  }
 }

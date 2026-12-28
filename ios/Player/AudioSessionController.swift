@@ -9,6 +9,7 @@ protocol AudioSessionPlayer: AnyObject {
   func handleInterruptionBegan()
   func handleInterruptionEnded(shouldResume: Bool)
   func handleRouteDisconnected()
+  func handleOutputChanged()
   func mediaServicesWereReset()
 }
 
@@ -36,7 +37,8 @@ final class AudioSessionController {
   )?
 
   private var releaseWork: DispatchWorkItem?
-  private let recordingSession = RecordingSessionLease()
+  private let nativeHost = RecordingSessionLease.shared
+  private var hostSubscription: Subscription?
 
   /// `setActive` blocks until the system has changed the session, long enough to stall the main
   /// thread. Serial, so a release and a quick re-activation keep their order.
@@ -51,10 +53,20 @@ final class AudioSessionController {
   }
 
   init() {
-    recordingSession.onChange = { [weak self] _ in
-      guard let self else { return }
-      if recordingSession.active { cancelRelease() }
-      else { applyCategory(); scheduleRelease() }
+    hostSubscription = nativeHost.holdChanged.subscribe { [weak self] _ in
+      MainActor.assumeIsolated {
+        guard let self else { return }
+        if self.nativeHost.sessionHeld { self.cancelRelease() }
+        else {
+          // The host may restore its previous category immediately after releasing the hold.
+          // Reapply the latest player configuration once that synchronous release has returned.
+          Task { @MainActor [weak self] in
+            guard let self, !self.nativeHost.sessionHeld else { return }
+            self.applyCategory()
+            self.scheduleRelease()
+          }
+        }
+      }
     }
     let center = NotificationCenter.default
     observers = [
@@ -102,8 +114,8 @@ final class AudioSessionController {
   /// activation has run, whether or not it succeeded.
   func activate(then: (@MainActor @Sendable () -> Void)? = nil) {
     cancelRelease()
-    activationQueue.async {
-      try? AVAudioSession.sharedInstance().setActive(true)
+    activationQueue.async { [nativeHost] in
+      nativeHost.withoutHostSession { try? AVAudioSession.sharedInstance().setActive(true) }
       if let then { Task { @MainActor in then() } }
     }
   }
@@ -112,13 +124,13 @@ final class AudioSessionController {
   /// Debounced: iOS dislikes deactivating while audio trails off, and a quick pause and resume
   /// should not thrash it.
   func scheduleRelease() {
-    guard !recordingSession.active else { return }
+    guard !nativeHost.sessionHeld else { return }
     releaseWork?.cancel()
     let release = DispatchWorkItem { [weak self] in
-      guard let self, !recordingSession.active, player?.playWhenReady == false else { return }
+      guard let self, !nativeHost.sessionHeld, player?.playWhenReady == false else { return }
       releaseWork = nil
-      activationQueue.async {
-        RecordingSessionLease.withoutActiveCapture {
+      activationQueue.async { [nativeHost] in
+        nativeHost.withoutHostSession {
           try? AVAudioSession.sharedInstance().setActive(false, options: .notifyOthersOnDeactivation)
         }
       }
@@ -155,7 +167,7 @@ final class AudioSessionController {
   // MARK: - Private
 
   private func applyCategory() {
-    guard !recordingSession.active, let configuration else { return }
+    guard !nativeHost.sessionHeld, let configuration else { return }
     try? session.setCategory(
       configuration.category, mode: configuration.mode, policy: configuration.policy, options: configuration.options,
     )
@@ -189,6 +201,7 @@ final class AudioSessionController {
   }
 
   private func handleRouteChange(reason: UInt?) {
+    player?.handleOutputChanged()
     // The output disappeared (headphones unplugged, a speaker off): pause rather than carry on
     // from the built-in speaker.
     if let reason, AVAudioSession.RouteChangeReason(rawValue: reason) == .oldDeviceUnavailable {

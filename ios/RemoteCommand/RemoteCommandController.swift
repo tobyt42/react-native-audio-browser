@@ -37,8 +37,9 @@ final class RemoteCommandController {
   weak var callbacks: RemoteCommandCallbacks?
 
   private var enabledCommands: Set<RemoteCommand> = []
-  private let recordingSession = RecordingSessionLease()
-  private let captureCommands: Set<RemoteCommand> = [.play, .pause, .togglePlayPause, .stop]
+  private let nativeHost = RecordingSessionLease.shared
+  private var hostSubscription: Subscription?
+  private let commandsAllowedWhileTimelineLocked: Set<RemoteCommand> = [.play, .pause, .togglePlayPause, .stop]
   private var forwardJumpInterval: Double = 15
   private var backwardJumpInterval: Double = 15
   private var playbackRates: [Double] = []
@@ -57,9 +58,11 @@ final class RemoteCommandController {
   ) {
     center = remoteCommandCenter
     self.callbacks = callbacks
-    recordingSession.onChange = { [weak self] _ in
-      guard let self else { return }
-      enabledCommands.forEach(enable)
+    hostSubscription = nativeHost.restrictionsChanged.subscribe { [weak self] _ in
+      MainActor.assumeIsolated {
+        guard let self else { return }
+        self.enabledCommands.forEach(self.enable)
+      }
     }
   }
 
@@ -110,8 +113,8 @@ final class RemoteCommandController {
   /// Re-reads `skipAvailability`; call it when the queue changes.
   func refreshSkipAvailability() {
     let (canNext, canPrevious) = skipAvailability()
-    if enabledCommands.contains(.next) { center.nextTrackCommand.isEnabled = !recordingSession.linked && canNext }
-    if enabledCommands.contains(.previous) { center.previousTrackCommand.isEnabled = !recordingSession.linked && canPrevious }
+    if enabledCommands.contains(.next) { center.nextTrackCommand.isEnabled = !nativeHost.timelineLocked && canNext }
+    if enabledCommands.contains(.previous) { center.previousTrackCommand.isEnabled = !nativeHost.timelineLocked && canPrevious }
   }
 
   // MARK: - Private
@@ -134,7 +137,7 @@ final class RemoteCommandController {
   }
 
   private func enable(_ command: RemoteCommand) {
-    guard !recordingSession.linked || captureCommands.contains(command) else {
+    guard !nativeHost.timelineLocked || commandsAllowedWhileTimelineLocked.contains(command) else {
       disable(command)
       return
     }
@@ -165,7 +168,7 @@ final class RemoteCommandController {
   }
 
   private func handle(_ event: MPRemoteCommandEvent, for command: RemoteCommand) -> MPRemoteCommandHandlerStatus {
-    guard !recordingSession.linked || captureCommands.contains(command) else { return .commandFailed }
+    guard !nativeHost.timelineLocked || commandsAllowedWhileTimelineLocked.contains(command) else { return .commandFailed }
     switch command {
     case .play: callbacks?.remotePlay()
     case .pause: callbacks?.remotePause()
