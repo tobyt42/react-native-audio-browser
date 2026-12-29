@@ -23,6 +23,8 @@ enum EngineEvent {
   case timeControlStatus(PlayerTimeControlStatus, waitingForNoItem: Bool)
   /// Playback crossed its first millisecond.
   case audioDidStart
+  /// The engine entered or left external playback.
+  case outputChanged
   /// Position captured when the end notification was observed, before actor delivery.
   case playedToEnd(Double)
   /// Playback crossed an armed position; the identifier belongs to the Player.
@@ -56,6 +58,7 @@ enum EngineEvent {
   var liveWindowSeconds: Double? { get }
   var isPlaybackLikelyToKeepUp: Bool { get }
   var isAirPlayRoute: Bool { get }
+  var hasLocalOutput: Bool { get }
   /// 0–1.
   var volume: Float { get set }
 
@@ -126,4 +129,8 @@ enum EngineEvent {
   /// Releases the audio session after a debounce, unless playback resumes or
   /// `cancelAudioSessionRelease()` runs first.
   func scheduleAudioSessionRelease()
+}
+
+@MainActor extension PlayerEngine {
+  var hasLocalOutput: Bool { !isAirPlayRoute }
 }

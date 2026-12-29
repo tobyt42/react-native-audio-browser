@@ -102,6 +102,27 @@ class PlayFromSearchTest {
     }
 
   @Test
+  fun `a search that resolves during a timeline lock cannot resume or replace the guide`() =
+    runTest {
+      player.setQueue(arrayOf(TestFixtures.track(id = "guide")))
+      val answer = JsPromise<Array<Track>>()
+      browserWhoseSearchAnswers(answer)
+      val caller = backgroundScope.async { player.playFromSearch(params) }
+      runCurrent()
+      val context = RuntimeEnvironment.getApplication()
+      RecordingSessionLease.setSession(context, active = true, linked = true)
+      try {
+        answer.resolve(arrayOf(TestFixtures.track(id = "other")))
+        runCurrent()
+        assertFalse(caller.await())
+        assertEquals("guide", player.currentTrack?.id)
+        assertFalse(player.playWhenReady)
+      } finally {
+        RecordingSessionLease.setSession(context, active = false, linked = false)
+      }
+    }
+
+  @Test
   fun `a search that times out waiting for AudioBrowser reports failure`() = runTest {
     assertFalse(player.playFromSearch(params))
   }

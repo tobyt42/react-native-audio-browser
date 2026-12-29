@@ -41,6 +41,7 @@ internal class RemoteSwitchingPlayer(
   private val startTimeoutMs: Long = 30_000,
   /** Whether [local], though idle, holds a load the retry loop will reconnect. */
   private val localHeld: () -> Boolean = { false },
+  private val beforeRemoteHandover: () -> Unit = {},
 ) : ForwardingSimpleBasePlayer(local) {
 
   var local: MediaPlayer = local
@@ -227,6 +228,7 @@ internal class RemoteSwitchingPlayer(
   }
 
   private fun becomeRemote(target: RemotePlayback, resolved: Result<MediaItem>?) {
+    beforeRemoteHandover()
     val items = local.mediaItems()
     queue.set(items, local.currentMediaItemIndex)
     playIntent = local.playWhenReady

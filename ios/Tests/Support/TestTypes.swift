@@ -231,11 +231,12 @@ func makePlayer(
   sleepTimerScheduler: any SleepTimerScheduling = ManualSleepTimerScheduler(),
   saveInterval: Duration = .seconds(5),
   channelMode: ChannelMode = .stereo,
+  recordingCenter: NotificationCenter = .default,
 ) -> Player {
   let player = Player(
     engine: engine, retry: retry, sleepTimerScheduler: sleepTimerScheduler,
     persistenceDefaults: UserDefaults(suiteName: "PlayerTests")!, persistenceSaveInterval: saveInterval,
-    channelMode: channelMode,
+    channelMode: channelMode, recordingCenter: recordingCenter,
   )
   // The Player reports its play intent to the loop from here on, starting from none.
   retry.playIntentChanged(false)

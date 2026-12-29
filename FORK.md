@@ -20,6 +20,7 @@ Each commit's message gives the full reasoning. Upstream PRs are named by number
 | ------------------------------ | --------------- | -------------- |
 | Channel Mode                   | upstream PR 536 | rejected       |
 | Loop Range                     | upstream PR 537 | rejected       |
+| Native playback coordination   | —               | not offered    |
 | Siri: resolve play-media items | upstream PR 534 | open           |
 | Siri: play gate                | upstream PR 535 | open           |
 | Git-install packaging          | upstream PR 538 | open           |
@@ -39,6 +40,24 @@ Each commit's message gives the full reasoning. Upstream PRs are named by number
 
 - Commits: `bca9addf`, merged by `9588a151`.
 - Upstream: upstream PR 537, closed as too specialised for core playback. Its review found defects that the fork fixes on its own.
+
+### Native playback coordination
+
+A native host can request temporary timeline restrictions, a hold at the active
+track's end, and local-output-only playback observation. The Player owns these
+restrictions and applies them to native and JavaScript commands. A host whose
+operation depends on the local playback clock receives a terminal event on an
+output handover or player replacement; its restrictions do not transfer to a
+replacement player. iOS also supports a host hold on the shared audio session.
+Read-only timing and identity-conditional local gain are independent of these
+restrictions. Android's `audioProcessing` opt-in enables the custom sink and its
+engine-owned, nullable AudioTrack timing estimate. Ordinary playback uses the
+upstream renderer. The native recording adapter maps Choir's existing contract
+onto these capabilities. See the [native recording guide](website/guide/native-recording.md)
+and [Fork ADR 0003](docs/fork-adr/0003-native-recording-lease-coordinates-the-host-recorder.md).
+
+- Origin: [Choir #6209](https://github.com/tobyt42/choir-practice/issues/6209).
+- Upstream: not offered. This integration supports Choir's device-local takes.
 
 ### Siri: resolve play-media items
 

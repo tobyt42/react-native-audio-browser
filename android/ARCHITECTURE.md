@@ -5,7 +5,8 @@ This document provides an architectural overview of the Android implementation o
 > **Single Nitro surface.** Unlike older versions, there is no separate `AudioPlayer` module. A
 > single `AudioBrowser` HybridObject (`HybridAudioBrowserSpec`) exposes **both** the browser and the
 > player API to JS. It owns the `BrowserManager` directly and proxies all player calls to a `Player`
-> that lives inside the bound `Service`.
+> that lives inside the bound `Service`. Native host microphone integration uses
+> `RecordingSessionLease` directly; it adds no second JavaScript module or media session.
 
 ## High-Level Architecture
 
@@ -50,7 +51,10 @@ graph TD
     subgraph "Player Core"
         P[Player.kt<br/>- ExoPlayer facade + queue<br/>- NowPlayingSurface impl<br/>- Favorites, buffer config]
         IP[InterceptingPlayer.kt<br/>- ForwardingPlayer<br/>- Remote cmd interception<br/>- Error masking]
-        PL[PlayerListener.kt<br/>- ExoPlayer events]
+        PL[PlayerListener.kt<br/>- ExoPlayer events<br/>- Native playback activity]
+        RSL[RecordingSessionLease.kt<br/>- Host protocol adapter]
+        NPC[NativePlaybackControl.kt<br/>- Player-owned restrictions<br/>- Typed playback access]
+        NHR[Host native recorder<br/>- Microphone + own service]
         PSM[PlaybackStateMachine.kt<br/>- Pure state transitions]
         PSS[PlaybackStateStore.kt<br/>- SharedPreferences resumption]
         PT[PlaybackTimer.kt<br/>- progress + interval timers]
@@ -58,7 +62,8 @@ graph TD
     end
 
     subgraph "Engine / Buffer / Retry"
-        PEF[PlayerEngineFactory.kt<br/>buildPlayerEngine → PlayerEngine]
+        PEF[PlayerEngineFactory.kt<br/>buildPlayerEngine → PlayerEngine<br/>Custom sink with audioProcessing opt-in]
+        ATK[Guide AudioTrack<br/>- System presentation timestamp]
         DLC[DynamicLoadControl.kt<br/>- Runtime buffer config<br/>- BufferConfig data class]
         ABM[AutomaticBufferManager.kt<br/>- Adaptive rebuffer threshold]
         MF[MediaFactory.kt<br/>- MediaSource.Factory<br/>- DataSource chain]
@@ -179,6 +184,14 @@ graph TD
     PEF --> DLC
     PEF --> MF
     PEF --> M3
+    PEF -->|opted-in output observer| ATK
+    ATK -->|nullable timing estimate| NPC
+    NHR -->|setSession / playbackSnapshot / conditional gain| RSL
+    RSL -->|package-scoped native playback broadcast| NHR
+    RSL -->|restrictions / access| NPC
+    NPC -->|activity| RSL
+    P -->|owns| NPC
+    PL -->|actual output, suppression and recovery| NPC
     P --> IP
     IP --> M3
     P --> PL
@@ -361,6 +374,14 @@ trust anchors, so they cannot weaken trust.
 - **PlayerListener.kt**: Single ExoPlayer `Player.Listener`. Feeds events to `PlaybackStateMachine`,
   feeds `RetryLoop`, persists via `PlaybackStateStore`, re-renders `NowPlayingUpdater`,
   notifies `SleepTimerManager`, and extracts timed metadata via `MetadataAdapter`.
+- **NativePlaybackControl.kt**: Player-owned temporary playback restrictions and native activity.
+  The Player and InterceptingPlayer enforce timeline restrictions; a hold at item end suspends
+  Loop Range. Remote handover or Player replacement ends the current operation. The independent
+  `NativePlaybackAccess` reads typed snapshots and applies identity-conditional local gain.
+- **RecordingSessionLease.kt**: Compatibility adapter for the host's active/linked recording
+  requests, main-looper playback snapshots and conditional gain. It forwards native playback
+  activity via package-scoped broadcasts and keeps the existing reflection entry points for the
+  host recorder. The host owns recording, files and microphone foreground service.
 - **PlaybackStateMachine.kt**: Pure `(state, event) → next states` transition logic (testable, no
   side effects).
 - **PlaybackStateStore.kt**: Persists track/position/repeat/shuffle/speed to SharedPreferences for
@@ -377,9 +398,11 @@ trust anchors, so they cannot weaken trust.
   `DynamicLoadControl`, `MediaFactory`, and the configured `ExoPlayer`, returned as a `PlayerEngine`.
   The default renderer and sink are used unless setup opts into `audioProcessing`. With opt-in,
   `channelModeAudioSink` carries the Player's mixer at the head of the processor chain (float
-  output off, so every linear PCM reaches the mixer as 16-bit). Disabled selections leave offload
-  unchanged. Enabled non-stereo selections disable offload; stereo restores setup's preference.
-  Those preference changes can reselect tracks and interrupt audio.
+  output off, so every linear PCM reaches the mixer as 16-bit). The custom sink also has an
+  engine-owned `OutputTiming` observer of its AudioTrack, which returns a nullable presentation
+  delay estimate. Disabled selections leave offload unchanged. Enabled non-stereo selections
+  disable offload; stereo restores setup's preference. Those preference changes can reselect
+  tracks and interrupt audio.
 - **ChannelModeAudioProcessor.kt**: The Channel Mode's mixer (`ChannelMixer`), a Media3 audio
   processor in the local sink. `Player` builds one per opted-in engine and writes its `channelMode` and the
   offload preferences together, so a Remote Output never hears it and the phone applies it again on

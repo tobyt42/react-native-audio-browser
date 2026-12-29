@@ -315,6 +315,7 @@ public class HybridAudioBrowser: HybridAudioBrowserSpec, @unchecked Sendable {
 
   @MainActor
   private static func destroy(_ player: Player?, _ engine: AVPlayerEngine?) {
+    player?.detachNativeHost()
     player?.clear()
     engine?.destroy()
   }
