@@ -20,6 +20,7 @@ Each commit's message gives the full reasoning. Upstream PRs are named by number
 | ------------------------------ | --------------- | -------------- |
 | Channel Mode                   | upstream PR 536 | rejected       |
 | Loop Range                     | upstream PR 537 | rejected       |
+| Native playback coordination   | —               | not offered    |
 | Siri: resolve play-media items | upstream PR 534 | open           |
 | Siri: play gate                | upstream PR 535 | open           |
 | Git-install packaging          | upstream PR 538 | open           |
@@ -27,12 +28,13 @@ Each commit's message gives the full reasoning. Upstream PRs are named by number
 
 ### Channel Mode
 
-`setChannelMix(mix)`, `getChannelMix()` and `useChannelMix()` blend left and right with a linear curve, `(1 − mix)·L + mix·R`, centred in both ears. The Mix runs from 0 (all-left) through exactly 0.5 (source unchanged) to 1 (all-right); moving just off the centre jumps to near-mono. Channel Mode names these three points on the one stored Mix: existing `setChannelMode('stereo' | 'left' | 'right')` calls keep working; `getChannelMode()` and `useChannelMode()` return `undefined` between them. `onChannelModeChanged` reports `{ mode, mix }` only when the normalized Mix changes. [Fork ADR 0003](docs/fork-adr/0003-channel-mode-names-points-on-one-stored-channel-mix.md) records this choice.
+`setChannelMix(mix)`, `getChannelMix()` and `useChannelMix()` blend left and right with a linear curve, `(1 − mix)·L + mix·R`, centred in both ears. The Mix runs from 0 (all-left) through exactly 0.5 (source unchanged) to 1 (all-right); moving just off the centre jumps to near-mono. Channel Mode names these three points on the one stored Mix: existing `setChannelMode('stereo' | 'left' | 'right')` calls keep working; `getChannelMode()` and `useChannelMode()` return `undefined` between them. `onChannelModeChanged` reports `{ mode, mix }` only when the normalized Mix changes. [Fork ADR 0004](docs/fork-adr/0004-channel-mode-names-points-on-one-stored-channel-mix.md) records this choice.
 
 Android uses an audio processor at the head of the audio sink, iOS an audio tap on each progressive item (HLS stays stereo, [ADR 0016](docs/adr/0016-channel-mode-rides-a-tap-on-the-ios-player.md)), and web a Web Audio graph behind `setupPlayer({ audioProcessing: true })`. The shared opt-in is recorded in [Fork ADR 0002](docs/fork-adr/0002-channel-mode-processing-requires-explicit-opt-in.md). Guide: [`website/guide/channel-mode.md`](website/guide/channel-mode.md).
 
-- Commits: `f05ace4f` (library), `2cc7b040` (guide, glossary entry, ADR 0016), `1bd0bf39` (example app control and stereo test file).
+- Commits: `f05ace4f` (library), `2cc7b040` (guide, glossary entry, ADR 0016), `1bd0bf39` (example app control and stereo test file), `75bbbca1`, `aa26bb3f` and `14ed45e5` (issue 57 repair, its record and pipeline tests).
 - Upstream: upstream PR 536, closed as too specialised for core playback. Its review found defects that the fork fixes on its own.
+- Repair, issue 57: with `audioProcessing: true`, Android stereo failed with "The source buffer is this buffer" when the Media3 pipeline queued its shared empty buffer. The mixer now ignores empty input. Not yet in a published release.
 
 ### Loop Range
 
@@ -40,6 +42,24 @@ Android uses an audio processor at the head of the audio sink, iOS an audio tap 
 
 - Commits: `bca9addf`, merged by `9588a151`.
 - Upstream: upstream PR 537, closed as too specialised for core playback. Its review found defects that the fork fixes on its own.
+
+### Native playback coordination
+
+A native host can request temporary timeline restrictions, a hold at the active
+track's end, and local-output-only playback observation. The Player owns these
+restrictions and applies them to native and JavaScript commands. A host whose
+operation depends on the local playback clock receives a terminal event on an
+output handover or player replacement; its restrictions do not transfer to a
+replacement player. iOS also supports a host hold on the shared audio session.
+Read-only timing and identity-conditional local gain are independent of these
+restrictions. Android's `audioProcessing` opt-in enables the custom sink and its
+engine-owned, nullable AudioTrack timing estimate. Ordinary playback uses the
+upstream renderer. The native recording adapter maps Choir's existing contract
+onto these capabilities. See the [native recording guide](website/guide/native-recording.md)
+and [Fork ADR 0003](docs/fork-adr/0003-native-recording-lease-coordinates-the-host-recorder.md).
+
+- Origin: [Choir #6209](https://github.com/tobyt42/choir-practice/issues/6209).
+- Upstream: not offered. This integration supports Choir's device-local takes.
 
 ### Siri: resolve play-media items
 

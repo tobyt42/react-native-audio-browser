@@ -142,6 +142,8 @@ final class AVPlayerEngine: PlayerEngine {
     AVAudioSession.sharedInstance().currentRoute.outputs.contains { $0.portType == .airPlay }
   }
 
+  var hasLocalOutput: Bool { !isAirPlayRoute && !avPlayer.isExternalPlaybackActive }
+
   var volume: Float {
     get { avPlayer.volume }
     set { avPlayer.volume = newValue }
@@ -331,6 +333,8 @@ final class AVPlayerEngine: PlayerEngine {
       onEvent?(.timeControlStatus(mapped, waitingForNoItem: avPlayer.reasonForWaitingToPlay == .noItemToPlay))
     case .audioDidStart:
       onEvent?(.audioDidStart)
+    case .externalPlaybackChanged:
+      onEvent?(.outputChanged)
     }
   }
 

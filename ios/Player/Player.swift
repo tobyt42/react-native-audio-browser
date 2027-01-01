@@ -17,6 +17,9 @@ final class Player {
   let engine: any PlayerEngine
   weak var callbacks: PlayerCallbacks?
 
+  let nativePlayback = NativePlaybackControl()
+  private let nativeHost: RecordingSessionLease
+  private var suspendedLoop: LoopRange?
   let queue = QueueManager()
   let retry: RetryLoop
   let sleepTimerManager: SleepTimerManager
@@ -85,7 +88,7 @@ final class Player {
   /// never starts or stops playback: speed and play intent are independent, as on Android and web.
   var rate: Float = 1.0 {
     didSet {
-      guard rate > 0 else {
+      guard !nativePlayback.restrictions.timelineLocked, rate > 0 else {
         rate = oldValue
         return
       }
@@ -147,7 +150,7 @@ final class Player {
   var repeatMode: RepeatMode {
     get { queue.repeatMode }
     set {
-      guard queue.repeatMode != newValue else { return }
+      guard !nativePlayback.restrictions.timelineLocked, queue.repeatMode != newValue else { return }
       queue.repeatMode = newValue
       engine.updateRemoteRepeatMode(newValue)
       // Persisted on each change, or a mode toggled while paused would miss the resume snapshot.
@@ -162,7 +165,7 @@ final class Player {
   var shuffleEnabled: Bool {
     get { queue.shuffleEnabled }
     set {
-      guard queue.shuffleEnabled != newValue else { return }
+      guard !nativePlayback.restrictions.timelineLocked, queue.shuffleEnabled != newValue else { return }
       queue.shuffleEnabled = newValue
       engine.updateRemoteShuffleMode(newValue)
       persistence.save()
@@ -192,7 +195,7 @@ final class Player {
   }
 
   private func pushSkipAvailability() {
-    engine.updateSkipAvailability(canNext: queue.canNext, canPrevious: queue.canPrevious)
+    engine.updateSkipAvailability(canNext: !nativePlayback.restrictions.timelineLocked && queue.canNext, canPrevious: !nativePlayback.restrictions.timelineLocked && queue.canPrevious)
   }
 
   // MARK: - playWhenReady
@@ -200,6 +203,7 @@ final class Player {
   private(set) var playWhenReady = false
 
   func setPlayWhenReady(_ newValue: Bool) {
+    if newValue, nativePlayback.restrictions.holdAtItemEnd, nativePlayback.ended { return }
     let changed = newValue != playWhenReady
     playWhenReady = newValue
     // Paused at the loop end, nothing is left to play before it: resume from the loop start.
@@ -269,7 +273,9 @@ final class Player {
     persistenceDefaults: UserDefaults = PlaybackPersistence.standardDefaults,
     persistenceSaveInterval: Duration = .seconds(5),
     channelMix: Double = 0.5,
+    recordingCenter: NotificationCenter = .default,
   ) {
+    nativeHost = RecordingSessionLease.bridge(for: recordingCenter)
     self.engine = engine
     self.channelMix = channelMix
     engine.setChannelMix(channelMix)
@@ -286,6 +292,33 @@ final class Player {
     )
     self.persistenceDefaults = persistenceDefaults
     self.persistenceSaveInterval = persistenceSaveInterval
+    nativePlayback.access = NativePlaybackAccess(
+      snapshot: { [weak self] in
+        guard let self else { return nil }
+        return NativePlaybackSnapshot(positionSeconds: currentTime, speed: Double(rate), playing: playWhenReady && engine.isPlaying && state == .playing,
+                                      trackID: currentTrack?.id ?? "", state: state,
+                                      volume: Double(engine.volume), localOutput: engine.hasLocalOutput)
+      },
+      applyVolume: { [weak self] id, volume, expected in
+        guard let self, !id.isEmpty, currentTrack?.id == id, volume.isFinite, (0 ... 1).contains(volume),
+              engine.hasLocalOutput || expected != nil else { return false }
+        if let expected, !expected.isFinite || abs(Double(engine.volume) - expected) > 0.000001 { return false }
+        engine.volume = Float(volume)
+        return true
+      },
+    )
+    nativePlayback.onChange = { [weak self] previous, current in
+      guard let self else { return }
+      if current.holdAtItemEnd, !previous.holdAtItemEnd {
+        suspendedLoop = loopRange
+        if loopRange != nil { suspendLoopForHost() }
+      } else if previous.holdAtItemEnd, !current.holdAtItemEnd {
+        if let range = suspendedLoop { try? setLoopRange(range) }
+        suspendedLoop = nil
+      }
+      pushSkipAvailability()
+    }
+    nativeHost.attach(nativePlayback)
     engine.onEvent = { [weak self] in self?.engineDidEmit($0) }
 
     sleepTimerManager.onComplete = { [weak self] in self?.pause() }
@@ -309,6 +342,12 @@ final class Player {
     }
   }
 
+  deinit {
+    let host = nativeHost
+    let control = nativePlayback
+    Task { @MainActor in host.detach(control) }
+  }
+
   /// Shows a failure the retry loop is still working on over the current state: not a
   /// transition, and not a `playerDidError`, which is for terminal errors.
   private func reportRetryingError(_ error: TrackPlayerError.PlaybackError) {
@@ -322,6 +361,7 @@ final class Player {
   func transition(_ event: PlaybackEvent) {
     guard let newState = nextPlaybackState(from: state, on: event) else { return }
     let oldState = state
+    if newState != .playing { outputPlaying = false }
     errorStatus = errorStatus.after(event: event, from: oldState, to: newState)
     guard newState != oldState else {
       publish()
@@ -352,12 +392,21 @@ final class Player {
   }
 
   private var published = Published()
+  private var outputPlaying = false
+  private var actualOutputPlaying: Bool { playWhenReady && outputPlaying && state == .playing }
+
+  private func publishNativePlayback() {
+    guard nativePlayback.restricted else { return }
+    nativePlayback.outputChanged(local: engine.hasLocalOutput)
+    nativePlayback.publish(actualOutputPlaying ? .playing : .paused)
+  }
 
   /// Emits what changed since the last publish, in order: the play intent, the playing state,
   /// the playback (state and error), the terminal error, the active play intent. The one place
   /// these leave the Player, so each goes out once per change, with the audio-session and
   /// now-playing effects it drives.
   private func publish() {
+    publishNativePlayback()
     let playing = playingState
     let now = Published(
       state: state, errorStatus: errorStatus, playWhenReady: playWhenReady,
@@ -440,6 +489,11 @@ final class Player {
   }
 
   func stop() {
+    if nativePlayback.restrictions.holdAtItemEnd {
+      nativePlayback.publish(.ended)
+      pause()
+      return
+    }
     // A pending retry would turn the stop into .error, and the next play must start over rather
     // than resume where it failed. Cancelled first, or the lowered intent parks it for a reload.
     retry.cancel()
@@ -457,6 +511,15 @@ final class Player {
     load?.reloadOnPlay = false
     deferredSeek.reset()
     if currentTrack?.live != true { seek(to: 0) }
+  }
+
+  /// Terminate an operation bound to a local output before any subsequent playback updates.
+  func handleOutputChanged() {
+    nativePlayback.outputChanged(local: engine.hasLocalOutput)
+  }
+
+  func detachNativeHost() {
+    nativeHost.detach(nativePlayback)
   }
 
   // MARK: - Audio Session Interruptions
@@ -532,6 +595,7 @@ final class Player {
   }
 
   func load(_ track: Track, playWhenReady: Bool? = nil) throws {
+    guard !nativePlayback.restrictions.timelineLocked else { return }
     try throwIfInvalid([track])
     handlePlayWhenReady(playWhenReady) {
       if queue.currentIndex == -1 {
@@ -548,6 +612,7 @@ final class Player {
   }
 
   func replace(_ index: Int, _ track: Track) throws {
+    guard !nativePlayback.restrictions.timelineLocked else { return }
     try afterQueueMutation(queue.replace(index, track))
   }
 
@@ -558,6 +623,7 @@ final class Player {
     playWhenReady: Bool? = nil,
     sourcePath: String? = nil,
   ) throws {
+    guard !nativePlayback.restrictions.timelineLocked else { return }
     try throwIfInvalid(newTracks)
     guard !newTracks.isEmpty else {
       clear()
@@ -572,6 +638,7 @@ final class Player {
   }
 
   func add(_ tracks: [Track], initialIndex: Int? = nil, playWhenReady: Bool? = nil) throws {
+    guard !nativePlayback.restrictions.timelineLocked else { return }
     try throwIfInvalid(tracks)
     handlePlayWhenReady(playWhenReady) {
       afterQueueMutation(queue.add(tracks, initialIndex: initialIndex ?? 0))
@@ -579,11 +646,13 @@ final class Player {
   }
 
   func add(_ tracks: [Track], at index: Int) throws {
+    guard !nativePlayback.restrictions.timelineLocked else { return }
     try throwIfInvalid(tracks)
     try afterQueueMutation(queue.addAt(tracks, at: index))
   }
 
   func next() {
+    guard !nativePlayback.restrictions.timelineLocked else { return }
     let result = queue.next()
     switch result {
     case .trackChanged: handleCurrentTrackChanged()
@@ -593,6 +662,7 @@ final class Player {
   }
 
   func previous() {
+    guard !nativePlayback.restrictions.timelineLocked else { return }
     let result = queue.previous()
     switch result {
     case .trackChanged: handleCurrentTrackChanged()
@@ -602,10 +672,12 @@ final class Player {
   }
 
   func remove(_ index: Int) throws {
+    guard !nativePlayback.restrictions.timelineLocked else { return }
     try afterQueueMutation(queue.remove(index))
   }
 
   func skipTo(_ index: Int, playWhenReady: Bool? = nil) throws {
+    guard !nativePlayback.restrictions.timelineLocked else { return }
     try handlePlayWhenReady(playWhenReady) {
       if index == queue.currentIndex {
         seek(to: 0)
@@ -617,14 +689,17 @@ final class Player {
   }
 
   func move(fromIndex: Int, toIndex: Int) throws {
+    guard !nativePlayback.restrictions.timelineLocked else { return }
     try afterQueueMutation(queue.move(fromIndex: fromIndex, toIndex: toIndex))
   }
 
   func removeUpcomingTracks() {
+    guard !nativePlayback.restrictions.timelineLocked else { return }
     afterQueueMutation(queue.removeUpcomingTracks())
   }
 
   func replay() {
+    guard !nativePlayback.restrictions.timelineLocked else { return }
     seek(to: 0) { [weak self] succeeded in
       if succeeded { self?.play() }
     }
@@ -642,6 +717,7 @@ final class Player {
   }
 
   func clear() {
+    guard !nativePlayback.restrictions.timelineLocked else { return }
     afterQueueMutation(queue.clear())
     unload()
     engine.clearNowPlaying()
@@ -650,6 +726,12 @@ final class Player {
   // MARK: - Track Loading
 
   private func trackDidPlayToEnd() {
+    if nativePlayback.restrictions.holdAtItemEnd {
+      nativePlayback.publish(.ended)
+      pause()
+      transition(.trackEndedNaturally)
+      return
+    }
     guard !loopRangePausedAtEnd else { return }
     if loopBoundaryArmed, let range = loopRange, playWhenReady,
        range.start < currentTime,
@@ -730,6 +812,13 @@ final class Player {
 
   // MARK: - Loop Range
 
+  private func suspendLoopForHost() {
+    loopRange = nil
+    loopRangePausedAtEnd = false
+    armLoopBoundary()
+    callbacks?.playerDidChangeLoopRange(LoopRangeChangedEvent(range: nil))
+  }
+
   private(set) var loopRange: LoopRange?
   private var loopBoundaryIdentifier = 0
   private var loopBoundaryArmed = false
@@ -738,6 +827,7 @@ final class Player {
   private var loopRangePausedAtEnd = false
 
   func setLoopRange(_ range: LoopRange) throws {
+    guard !nativePlayback.restrictions.timelineLocked else { return }
     let message: String? = if !range.start.isFinite || !range.end.isFinite {
       "Loop Range positions must be finite"
     } else if range.start < 0 || range.end < 0 {
@@ -761,6 +851,7 @@ final class Player {
 
   @discardableResult
   func clearLoopRange() -> Bool {
+    guard !nativePlayback.restrictions.timelineLocked else { return false }
     guard loopRange != nil else { return false }
     loopRange = nil
     loopRangePausedAtEnd = false
@@ -805,6 +896,7 @@ final class Player {
   /// target is held until the next item is ready and the ready transition waits for it
   /// (`DeferredSeek`); `completion` then reports false at once. A parked live stream ignores it.
   func seek(to seconds: TimeInterval, completion: @escaping @MainActor (Bool) -> Void = { _ in }) {
+    guard !nativePlayback.restrictions.timelineLocked else { completion(false); return }
     if liveStreamClosed {
       completion(false)
     } else if awaitingItem || state == .error {
@@ -818,6 +910,7 @@ final class Player {
   }
 
   func seek(by offset: TimeInterval) {
+    guard !nativePlayback.restrictions.timelineLocked else { return }
     if liveStreamClosed {
       return
     } else if awaitingItem || state == .error {
@@ -831,6 +924,7 @@ final class Player {
   /// (ICY), or in .error, whose item's window is stale, it reconnects. No-op for a track that
   /// isn't live, or a parked one, whose next play reconnects at the edge.
   func seekToLiveEdge() {
+    guard !nativePlayback.restrictions.timelineLocked else { return }
     guard currentTrack?.live == true, engine.hasItem, !liveStreamClosed else { return }
     if let edge = engine.liveEdge, state != .error {
       seek(to: edge)
@@ -1068,10 +1162,17 @@ final class Player {
       guard isLikely, engine.hasItem, !beginDeferredSeek() else { return }
       bufferBecameSufficient()
     case let .timeControlStatus(status, waitingForNoItem):
+      outputPlaying = status == .playing
       recoverIfAirPlayStalled(transitioningTo: status, waitingForNoItem: waitingForNoItem)
       timeControlStatusDidChange(status)
+      publishNativePlayback()
+    case .outputChanged:
+      handleOutputChanged()
     case .audioDidStart:
-      if !awaitingItem { transition(.audioFrameDecoded) }
+      if !awaitingItem {
+        outputPlaying = true
+        transition(.audioFrameDecoded)
+      }
     case let .playedToEnd(position):
       // A boundary can seek back before the same pass's end notification reaches this actor.
       guard seekInFlight?.restartingLoop != true, !(position > engine.currentTime) else { return }
@@ -1216,6 +1317,7 @@ final class Player {
 
   /// Plays what `TrackSelector` resolved a picked track to.
   func execute(_ intent: TrackSelector.PlaybackIntent) {
+    guard !nativePlayback.restrictions.timelineLocked else { return }
     do {
       switch intent {
       case let .skipTo(index):

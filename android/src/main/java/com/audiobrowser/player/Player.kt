@@ -78,6 +78,7 @@ import java.io.File
 import java.io.IOException
 import java.util.concurrent.TimeUnit
 import kotlin.coroutines.CoroutineContext
+import kotlin.math.abs
 import kotlin.time.Duration.Companion.seconds
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
@@ -125,6 +126,85 @@ internal constructor(
 
   private var options = PlayerUpdateOptions()
   private val mainHandler = Handler(Looper.getMainLooper())
+  internal val nativePlayback =
+    NativePlaybackControl(
+      access =
+        NativePlaybackAccess(
+          ::nativePlaybackSnapshot,
+          ::setNativePlaybackVolume,
+          ::nativeOutputDelayMillis,
+        ),
+      changed = ::playbackRestrictionsChanged,
+    )
+  private var suspendedLoop: LoopRange? = null
+  internal var outputTiming: OutputTiming? = null
+    private set
+
+  private fun nativePlaybackSnapshot(): NativePlaybackSnapshot? {
+    if (!::sessionPlayer.isInitialized || destroyed) return null
+    return NativePlaybackSnapshot(
+      positionSeconds = position / 1000.0,
+      speed = playbackSpeed.toDouble(),
+      playing = sessionPlayer.isPlaying && !retryMasksPlaying,
+      trackID = currentTrack?.id ?: "",
+      state = playbackState,
+      volume = exoPlayer.volume.toDouble(),
+      localOutput = localEngine.isActive,
+    )
+  }
+
+  private fun setNativePlaybackVolume(id: String, volume: Double, expected: Double?): Boolean {
+    if (
+      !::sessionPlayer.isInitialized ||
+        destroyed ||
+        id.isEmpty() ||
+        currentTrack?.id != id ||
+        !volume.isFinite() ||
+        volume !in 0.0..1.0 ||
+        (!localEngine.isActive && expected == null)
+    )
+      return false
+    if (
+      expected != null &&
+        (!expected.isFinite() || abs(exoPlayer.volume.toDouble() - expected) > 0.000001)
+    )
+      return false
+    exoPlayer.volume = volume.toFloat()
+    return true
+  }
+
+  private fun nativeOutputDelayMillis(): Double? =
+    if (
+      ::sessionPlayer.isInitialized &&
+        !destroyed &&
+        localEngine.isActive &&
+        sessionPlayer.isPlaying &&
+        !retryMasksPlaying
+    )
+      outputTiming?.delayMillis()
+    else null
+
+  private fun playbackRestrictionsChanged(
+    previous: PlaybackRestrictions,
+    current: PlaybackRestrictions,
+  ) {
+    if (!::exoPlayer.isInitialized) return
+    if (current.holdAtItemEnd && !previous.holdAtItemEnd) {
+      suspendedLoop = loopRange
+      loopRange = null
+      loopEndPause = LoopEndPause.None
+      cancelLoopRangeMessage()
+      exoPlayer.pauseAtEndOfMediaItems = true
+      if (suspendedLoop != null) callbacks?.onLoopRangeChanged(LoopRangeChangedEvent(null))
+    } else if (previous.holdAtItemEnd && !current.holdAtItemEnd) {
+      exoPlayer.pauseAtEndOfMediaItems = false
+      val range = suspendedLoop
+      suspendedLoop = null
+      if (localEngine.isActive && range != null) setLoopRange(range)
+      rebuildIfDueLater()
+    }
+    if (::forwardingPlayer.isInitialized) forwardingPlayer.refreshRestrictedCommands()
+  }
 
   /** Audio focus while [retryLoop] keeps the engine idle; see [RetryFocus]. */
   internal val retryFocus: RetryFocus =
@@ -169,6 +249,7 @@ internal constructor(
   fun getLoopRange(): LoopRange? = loopRange
 
   fun setLoopRange(range: LoopRange) {
+    if (nativePlayback.restrictions.timelineLocked) return
     require(range.start.isFinite() && range.end.isFinite()) {
       "Loop Range positions must be finite"
     }
@@ -184,11 +265,12 @@ internal constructor(
   }
 
   fun clearLoopRange(): Boolean {
+    if (nativePlayback.restrictions.timelineLocked) return false
     if (loopRange == null) return false
     loopRange = null
     loopEndPause = LoopEndPause.None
     cancelLoopRangeMessage()
-    exoPlayer.pauseAtEndOfMediaItems = false
+    exoPlayer.pauseAtEndOfMediaItems = nativePlayback.restrictions.holdAtItemEnd
     callbacks?.onLoopRangeChanged(LoopRangeChangedEvent(null))
     return true
   }
@@ -258,7 +340,11 @@ internal constructor(
 
   internal fun armLoopRange() {
     cancelLoopRangeMessage()
-    exoPlayer.pauseAtEndOfMediaItems = false
+    // Timeline updates also re-arm Loop Range. Preserve a host's end-of-item hold even when
+    // its suspended Loop Range is null, otherwise Media3 can repeat or advance the guide.
+    val hostHoldsEnd = nativePlayback.restrictions.holdAtItemEnd
+    exoPlayer.pauseAtEndOfMediaItems = hostHoldsEnd
+    if (hostHoldsEnd) return
     val range = loopRange ?: return
     val bounds = loopBounds(range)
     if (bounds.startMs >= bounds.endMs) return
@@ -316,6 +402,10 @@ internal constructor(
       sonosRemote,
       remoteResolveContext,
       localHeld = { retryLoop?.reconnecting == true },
+      beforeRemoteHandover = {
+        suspendedLoop = null
+        nativePlayback.outputChanged(false)
+      },
     )
 
   internal val localEngine =
@@ -402,6 +492,7 @@ internal constructor(
   val browseArtworkRegistry = com.audiobrowser.browser.BrowseArtworkRegistry()
 
   init {
+    RecordingSessionLease.attach(context, nativePlayback)
     Automotive.device = context.isAutomotive
     TrackFactory.favoriteEnabled = options.capabilities.favoriteEnabled
     TrackFactory.artworkRoutes =
@@ -522,7 +613,20 @@ internal constructor(
    * Re-derives [playingState] from [shouldPlayWhenReady] and [playbackState], emitting when it
    * changed. Its only writer: call it wherever either input changes.
    */
+  internal fun publishNativePlayback() {
+    if (!nativePlayback.restricted) return
+    nativePlayback.outputChanged(localEngine.isActive)
+    nativePlayback.publish(
+      when {
+        sessionPlayer.playbackState == MediaPlayer.STATE_ENDED -> NativePlaybackActivity.ENDED
+        sessionPlayer.isPlaying && !retryMasksPlaying -> NativePlaybackActivity.PLAYING
+        else -> NativePlaybackActivity.PAUSED
+      }
+    )
+  }
+
   internal fun refreshPlayingState() {
+    publishNativePlayback()
     val newPlayingState = PlayingStateFactory.derive(shouldPlayWhenReady, playbackState)
     if (newPlayingState == playingState) return
     Timber.d(
@@ -535,6 +639,7 @@ internal constructor(
   var playWhenReady: Boolean
     get() = sessionPlayer.playWhenReady
     set(value) {
+      if (value && nativePlayback.ended && nativePlayback.restrictions.holdAtItemEnd) return
       // ExoPlayer's setPlayWhenReady(true) neither restarts an ended engine (media3 replays only on
       // its media-button path) nor loads an idle one. Here in the setter so every writer plays
       // alike: play(), togglePlayback(), JS, the session.
@@ -632,6 +737,7 @@ internal constructor(
   var playbackSpeed: Float
     get() = sessionPlayer.playbackParameters.speed
     set(value) {
+      if (nativePlayback.restrictions.timelineLocked) return
       sessionPlayer.setPlaybackSpeed(value)
     }
 
@@ -651,6 +757,7 @@ internal constructor(
   var repeatMode: RepeatMode
     get() = RepeatModeFactory.fromMedia3(sessionPlayer.repeatMode)
     internal set(value) {
+      if (nativePlayback.restrictions.timelineLocked) return
       sessionPlayer.repeatMode = RepeatModeFactory.toMedia3(value)
     }
 
@@ -662,6 +769,7 @@ internal constructor(
   var shuffleMode: Boolean
     get() = sessionPlayer.shuffleModeEnabled
     set(value) {
+      if (nativePlayback.restrictions.timelineLocked) return
       sessionPlayer.shuffleModeEnabled = value
     }
 
@@ -752,6 +860,7 @@ internal constructor(
    */
   internal fun rebuildIfDue() {
     val options = deferredSetup ?: return
+    if (nativePlayback.restrictions.timelineLocked && engineOptions != null) return
     // A stopped engine keeps the suppression but holds no focus, and is carried unprepared.
     if (
       engineOptions != null &&
@@ -820,6 +929,8 @@ internal constructor(
     loadControl = engine.loadControl
     mediaFactory = engine.mediaFactory
     exoPlayer = engine.exoPlayer
+    outputTiming = engine.outputTiming
+    exoPlayer.pauseAtEndOfMediaItems = nativePlayback.restrictions.holdAtItemEnd
     // Before the carried playback is restored and prepared, so it starts in the mode.
     applyChannelMode(setupOptions.audioOffload)
     // A reconnect the old loop held between connections: the engine is carried idle and unprepared.
@@ -867,6 +978,7 @@ internal constructor(
         masksPlaying = { retryMasksPlaying },
         playPlayer = ::play,
         stopPlayer = ::stop,
+        mutationsLocked = { nativePlayback.restrictions.timelineLocked },
       )
     forwardingPlayer.addEngineListener(playerListener)
     if (::mediaSession.isInitialized) mediaSession.player = forwardingPlayer
@@ -907,6 +1019,7 @@ internal constructor(
 
   /** Replaces the current track, keeping the rest of the queue; on an empty queue, adds it. */
   fun load(track: Track) {
+    if (nativePlayback.restrictions.timelineLocked) return
     clearLoopRange()
     if (sessionPlayer.mediaItemCount == 0) {
       add(track)
@@ -927,6 +1040,7 @@ internal constructor(
    * @throws IllegalArgumentException unless [atIndex] is within the queue, or -1 to append.
    */
   fun add(tracks: Array<Track>, atIndex: Int = -1) {
+    if (nativePlayback.restrictions.timelineLocked) return
     validateInsertIndex(atIndex)
     val count = sessionPlayer.mediaItemCount
     sessionPlayer.addMediaItems(
@@ -938,6 +1052,7 @@ internal constructor(
 
   /** @throws IllegalArgumentException if an index is out of bounds or repeated. */
   fun remove(indexes: List<Int>) {
+    if (nativePlayback.restrictions.timelineLocked) return
     if (indexes.toSet().size != indexes.size) {
       throw IllegalArgumentException("Duplicate indexes provided")
     }
@@ -948,9 +1063,15 @@ internal constructor(
     if (removesCurrent && playWhenReady) prepare()
   }
 
-  fun next() = loadAfter { sessionPlayer.seekToNextMediaItem() }
+  fun next() {
+    if (!nativePlayback.restrictions.timelineLocked)
+      loadAfter { sessionPlayer.seekToNextMediaItem() }
+  }
 
-  fun previous() = loadAfter { sessionPlayer.seekToPreviousMediaItem() }
+  fun previous() {
+    if (!nativePlayback.restrictions.timelineLocked)
+      loadAfter { sessionPlayer.seekToPreviousMediaItem() }
+  }
 
   /**
    * Runs [move] and prepares an idle engine, unless the queue ended and stays where it was: a
@@ -969,12 +1090,14 @@ internal constructor(
    * @throws IllegalArgumentException if [fromIndex] is out of bounds.
    */
   fun move(fromIndex: Int, toIndex: Int) {
+    if (nativePlayback.restrictions.timelineLocked) return
     validateIndex(fromIndex)
     sessionPlayer.moveMediaItem(fromIndex, toIndex)
   }
 
   /** @throws IllegalArgumentException if [index] is out of bounds. */
   fun skipTo(index: Int) {
+    if (nativePlayback.restrictions.timelineLocked) return
     validateIndex(index)
     sessionPlayer.seekTo(index, C.TIME_UNSET)
     sessionPlayer.prepare()
@@ -986,6 +1109,7 @@ internal constructor(
     startPositionMs: Long = 0,
     sourcePath: String? = null,
   ) {
+    if (nativePlayback.restrictions.timelineLocked) return
     val mediaItems = TrackFactory.toMedia3(tracks).toMutableList()
     clearLoopRange()
     sessionPlayer.setMediaItems(mediaItems, startIndex, startPositionMs)
@@ -999,6 +1123,7 @@ internal constructor(
 
   /** @throws IllegalArgumentException if [index] is out of bounds. */
   fun replaceTrack(index: Int, track: Track) {
+    if (nativePlayback.restrictions.timelineLocked) return
     validateIndex(index)
     val isCurrent = index == currentIndex
     if (isCurrent) nowPlaying.forgetPublished()
@@ -1280,6 +1405,7 @@ internal constructor(
   }
 
   fun removeUpcomingTracks() {
+    if (nativePlayback.restrictions.timelineLocked) return
     val index = sessionPlayer.currentMediaItemIndex
     if (index == C.INDEX_UNSET) return
     val lastIndex = sessionPlayer.mediaItemCount
@@ -1298,6 +1424,7 @@ internal constructor(
    * stream is the live edge.
    */
   fun seekToLiveEdge() {
+    if (nativePlayback.restrictions.timelineLocked) return
     if (currentTrack?.live != true || liveStreamParked) return
     // A receiver loads a live stream again on a seek to its default position.
     if (!localEngine.reconnectAtLiveEdge()) sessionPlayer.seekToDefaultPosition()
@@ -1308,6 +1435,7 @@ internal constructor(
    *   on any error, the browser's registration timeout included.
    */
   suspend fun playFromSearch(params: SearchParams): Boolean {
+    if (nativePlayback.restrictions.timelineLocked) return false
     return try {
       val audioBrowser = awaitBrowser()
       // Gated like browsing, or voice search would be a way around the gate.
@@ -1326,6 +1454,7 @@ internal constructor(
         "Executing voice search: mode=${params.mode}, query='${params.query}', artist='${params.artist}', album='${params.album}'"
       )
       val tracks = browserManager.searchPlayable(params)
+      if (nativePlayback.restrictions.timelineLocked) return false
 
       if (tracks != null && tracks.isNotEmpty()) {
         Timber.d("Found ${tracks.size} track(s), playing first: ${tracks[0].title}")
@@ -1365,6 +1494,11 @@ internal constructor(
 
   /** Keeps the queue; the state becomes STOPPED. */
   fun stop() {
+    if (nativePlayback.restrictions.holdAtItemEnd) {
+      nativePlayback.publish(NativePlaybackActivity.ENDED)
+      pause()
+      return
+    }
     nowPlaying.clearTimedMetadata()
     // State first, so the state machine's STOPPED guard swallows the PAUSED the drop below causes.
     setPlaybackState(PlaybackState.STOPPED)
@@ -1379,12 +1513,14 @@ internal constructor(
   }
 
   fun clear() {
+    if (nativePlayback.restrictions.timelineLocked) return
     sessionPlayer.clearMediaItems()
     queueSourcePath = null
   }
 
   /** Idempotent. */
   fun destroy() {
+    RecordingSessionLease.detach(nativePlayback)
     if (destroyed) return
     destroyed = true
     deferredSetup = null
@@ -1402,6 +1538,7 @@ internal constructor(
     remoteOutputs.release()
     cancelLoopRangeMessage()
     exoPlayer.release()
+    outputTiming = null
     cache?.release()
     cache = null
     networkMonitor.destroy()
@@ -1409,11 +1546,13 @@ internal constructor(
   }
 
   fun seekTo(duration: Long, unit: TimeUnit) {
+    if (nativePlayback.restrictions.timelineLocked) return
     val positionMs = TimeUnit.MILLISECONDS.convert(duration, unit)
     sessionPlayer.seekTo(positionMs)
   }
 
   fun seekBy(offset: Long, unit: TimeUnit) {
+    if (nativePlayback.restrictions.timelineLocked) return
     val positionMs = sessionPlayer.currentPosition + TimeUnit.MILLISECONDS.convert(offset, unit)
     sessionPlayer.seekTo(positionMs)
   }

@@ -17,6 +17,7 @@ import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotEquals
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Assert.fail
 import org.junit.Before
@@ -68,6 +69,82 @@ class PlayerCastTest {
   }
 
   @After fun release() = player.destroy()
+
+  @Test
+  fun `switching to a receiver terminates a local playback lease exactly once`() {
+    remote.endSession()
+    idleUntil("local guide") { player.localEngine.isActive }
+    player.setQueue(arrayOf(TestFixtures.track(id = "guide", src = "https://s/guide.mp3")))
+    player.setLoopRange(com.margelo.nitro.audiobrowser.LoopRange(2.0, 4.0))
+    val app = RuntimeEnvironment.getApplication()
+    RecordingSessionLease.setSession(app, active = true, linked = true)
+    assertTrue(RecordingSessionLease.captureSnapshot() != null)
+    try {
+      remote.startSession()
+      idleUntil("remote guide") { !player.localEngine.isActive }
+      receiver.readiness = MediaPlayer.STATE_READY
+      receiver.update()
+      idle()
+      assertNull(RecordingSessionLease.captureSnapshot())
+      assertNull(RecordingSessionLease.outputDelayMillis())
+      remote.endSession()
+      idleUntil("local output again") { player.localEngine.isActive }
+      assertNull(RecordingSessionLease.captureSnapshot())
+      assertEquals(
+        1,
+        shadowOf(app).broadcastIntents.count {
+          it.action == "com.audiobrowser.RECORDING_PLAYBACK" &&
+            it.getStringExtra("state") == "ended"
+        },
+      )
+      assertEquals(
+        "ended",
+        shadowOf(app)
+          .broadcastIntents
+          .last { it.action == "com.audiobrowser.RECORDING_PLAYBACK" }
+          .getStringExtra("state"),
+      )
+    } finally {
+      RecordingSessionLease.setSession(app, active = false, linked = false)
+    }
+  }
+
+  @Test
+  fun `conditional mix cleanup restores the parked local engine without changing receiver volume`() {
+    remote.endSession()
+    idleUntil("local guide") { player.localEngine.isActive }
+    player.setQueue(
+      arrayOf(TestFixtures.track(id = "gain-guide", title = "Guide", src = "https://s/guide.mp3"))
+    )
+    player.exoPlayer.volume = 0.9f
+    assertTrue(RecordingSessionLease.setPlaybackVolume("gain-guide", 0.3, null))
+    assertEquals(0.3, player.exoPlayer.volume.toDouble(), 0.000001)
+    remote.startSession()
+    idleUntil("remote guide") { !player.localEngine.isActive && receiver.item != null }
+    val receiverVolume = receiver.volume
+    val snapshot = RecordingSessionLease.playbackSnapshot()!!
+    assertEquals(0.0, snapshot["localOutput"])
+    RecordingSessionLease.setSession(
+      RuntimeEnvironment.getApplication(),
+      active = true,
+      linked = true,
+    )
+    assertNull(RecordingSessionLease.captureSnapshot())
+    RecordingSessionLease.setSession(
+      RuntimeEnvironment.getApplication(),
+      active = false,
+      linked = false,
+    )
+    assertEquals(0.3, snapshot["volume"] as Double, 0.000001)
+    val currentID = snapshot["nativeTrackID"] as String
+    assertFalse(RecordingSessionLease.setPlaybackVolume(currentID, 0.5, null))
+    assertTrue(RecordingSessionLease.setPlaybackVolume(currentID, 0.9, 0.3))
+    assertEquals(receiverVolume, receiver.volume)
+    assertEquals(0.9, player.exoPlayer.volume.toDouble(), 0.000001)
+    remote.endSession()
+    idleUntil("restored local output") { player.localEngine.isActive }
+    assertEquals(0.9, player.exoPlayer.volume.toDouble(), 0.000001)
+  }
 
   @Test
   fun `a remote output keeps the Channel Mode and the phone applies it on return`() {

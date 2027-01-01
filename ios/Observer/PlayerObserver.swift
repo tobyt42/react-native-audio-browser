@@ -10,6 +10,7 @@ final class PlayerObserver {
     case timeControlStatus(AVPlayer.TimeControlStatus)
     /// Playback crossed the first millisecond.
     case audioDidStart
+    case externalPlaybackChanged
   }
 
   /// A boundary time cannot be zero.
@@ -32,6 +33,9 @@ final class PlayerObserver {
       player.observe(\.timeControlStatus, options: [.new]) { [weak self] player, _ in
         let status = player.timeControlStatus
         Task { @MainActor in self?.emit(.timeControlStatus(status)) }
+      },
+      player.observe(\.isExternalPlaybackActive, options: [.new]) { [weak self] _, _ in
+        Task { @MainActor in self?.emit(.externalPlaybackChanged) }
       },
     ]
     boundaryObserverToken = player.addBoundaryTimeObserver(

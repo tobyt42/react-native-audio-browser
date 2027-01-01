@@ -33,6 +33,7 @@ internal class RemoteOutputsController(
   private val resolveContext: CoroutineContext = Dispatchers.IO,
   /** Whether the phone's idle engine is the retry loop's, between connections of a load. */
   private val localHeld: () -> Boolean = { false },
+  private val beforeRemoteHandover: () -> Unit = {},
 ) {
   private val scope = MainScope()
   private var options: RemoteOutputsOptions? = null
@@ -72,7 +73,14 @@ internal class RemoteOutputsController(
       when {
         remotes.isEmpty() -> null.also { previous?.release() }
         previous == null ->
-          RemoteSwitchingPlayer(local, remotes, ::resolve, scope, localHeld = localHeld)
+          RemoteSwitchingPlayer(
+            local,
+            remotes,
+            ::resolve,
+            scope,
+            localHeld = localHeld,
+            beforeRemoteHandover = beforeRemoteHandover,
+          )
         else -> previous.also { it.setRemotes(remotes) }
       }
     return player !== previous

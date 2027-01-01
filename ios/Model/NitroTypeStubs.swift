@@ -367,6 +367,7 @@
   }
 
   enum PlaybackState: Equatable {
+    var stringValue: String { String(describing: self) }
     case none
     case ready
     case playing
