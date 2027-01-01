@@ -61,7 +61,21 @@ function mix(input: Signal, count: number, interpretation: string): Signal {
   throw new Error(`no speaker mix from ${input.length} to ${count}`)
 }
 
+export class FakeAudioParam {
+  value = 1
+  readonly targets: { value: number; time: number; constant: number }[] = []
+  setTargetAtTime(value: number, time: number, constant: number): void {
+    this.value = value
+    this.targets.push({ value, time, constant })
+  }
+  setValueAtTime(value: number): void {
+    this.value = value
+  }
+  cancelScheduledValues(): void {}
+}
+
 export class FakeAudioNode {
+  readonly gain = new FakeAudioParam()
   edges: Edge[] = []
   channelCount = 2
   channelCountMode = 'max'
@@ -130,6 +144,10 @@ export class FakeAudioNode {
           { length: this.ports },
           (_, i) => this.input(i)[0] ?? []
         )
+      case 'gain':
+        return this.gain.value === 0
+          ? this.input(0).map(() => [])
+          : this.input(0)
       default:
         return this.input(0)
     }
@@ -145,6 +163,7 @@ export class FakeAudioContext {
   /** Every context made since the last `installFakeAudioContext()`. */
   static instances: FakeAudioContext[] = []
   state: AudioContextState = 'suspended'
+  currentTime = 0
   readonly nodes: FakeAudioNode[] = []
   readonly destination = new FakeAudioNode('destination', this)
   source?: FakeAudioNode

@@ -245,8 +245,8 @@ class AudioBrowser : HybridAudioBrowserSpec(), ServiceConnection {
   private var pendingPlayWhenReady: Boolean? = null
   private var pendingRepeatMode: RepeatMode? = null
 
-  private val chosenChannelMode = ChosenChannelMode { mode ->
-    post { onChannelModeChanged(ChannelModeChangedEvent(mode)) }
+  private val chosenChannelMode = ChosenChannelMode { event ->
+    post { onChannelModeChanged(event) }
   }
 
   private fun post(block: () -> Unit) = handler.post(block)
@@ -885,8 +885,16 @@ class AudioBrowser : HybridAudioBrowserSpec(), ServiceConnection {
     chosenChannelMode.set(mode, connectedPlayer)
   }
 
-  override fun getChannelMode(): ChannelMode = runBlockingOnMain {
+  override fun getChannelMode(): ChannelMode? = runBlockingOnMain {
     chosenChannelMode.get(connectedPlayer)
+  }
+
+  override fun setChannelMix(mix: Double) = runBlockingOnMain {
+    chosenChannelMode.setMix(mix, connectedPlayer)
+  }
+
+  override fun getChannelMix(): Double = runBlockingOnMain {
+    chosenChannelMode.getMix(connectedPlayer)
   }
 
   override fun setRate(rate: Double) =
@@ -1313,8 +1321,8 @@ class AudioBrowser : HybridAudioBrowserSpec(), ServiceConnection {
         post { this@AudioBrowser.onPlaybackShuffleModeChanged(enabled) }
       }
 
-      override fun onChannelModeChanged(mode: ChannelMode) {
-        post { this@AudioBrowser.onChannelModeChanged(ChannelModeChangedEvent(mode)) }
+      override fun onChannelModeChanged(event: ChannelModeChangedEvent) {
+        post { this@AudioBrowser.onChannelModeChanged(event) }
       }
 
       override fun onPlaybackError(error: PlaybackError?) {

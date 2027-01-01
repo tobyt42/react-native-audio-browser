@@ -200,7 +200,9 @@ namespace margelo::nitro::audiobrowser {
     void setVolume(double level) override;
     double getVolume() override;
     void setChannelMode(ChannelMode mode) override;
-    ChannelMode getChannelMode() override;
+    std::optional<ChannelMode> getChannelMode() override;
+    void setChannelMix(double mix) override;
+    double getChannelMix() override;
     void setRate(double rate) override;
     double getRate() override;
     Progress getProgress() override;

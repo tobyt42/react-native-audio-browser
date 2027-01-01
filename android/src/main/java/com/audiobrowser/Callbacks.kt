@@ -1,7 +1,7 @@
 package com.audiobrowser
 
 import com.audiobrowser.model.PlayerUpdateOptions
-import com.margelo.nitro.audiobrowser.ChannelMode
+import com.margelo.nitro.audiobrowser.ChannelModeChangedEvent
 import com.margelo.nitro.audiobrowser.ChapterMetadata
 import com.margelo.nitro.audiobrowser.EqualizerSettings
 import com.margelo.nitro.audiobrowser.FavoriteChangedEvent
@@ -44,7 +44,7 @@ interface Callbacks {
 
   fun onPlaybackShuffleModeChanged(enabled: Boolean)
 
-  fun onChannelModeChanged(mode: ChannelMode)
+  fun onChannelModeChanged(event: ChannelModeChangedEvent)
 
   fun onPlaybackError(error: PlaybackError?)
 

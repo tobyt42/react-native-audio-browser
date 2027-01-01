@@ -112,7 +112,7 @@ describe('web audioProcessing off (the default)', () => {
 
   it('still stores, reports and emits the mode', async () => {
     const { browser } = await setup()
-    const emitted: ChannelMode[] = []
+    const emitted: (ChannelMode | undefined)[] = []
     browser.onChannelModeChanged = ({ mode }) => emitted.push(mode)
 
     browser.setChannelMode('left')
@@ -166,7 +166,7 @@ describe('web processing lifetime and selected mode', () => {
     'retains disabled setup %s despite later opt-in and selected modes',
     async (audioProcessing) => {
       const browser = new NativeAudioBrowser()
-      const emitted: ChannelMode[] = []
+      const emitted: (ChannelMode | undefined)[] = []
       browser.onChannelModeChanged = ({ mode }) => emitted.push(mode)
       browser.setChannelMode('right')
       await browser.setupPlayer({ audioProcessing })
@@ -285,7 +285,7 @@ describe('web processing setup and switching', () => {
       await tick()
       element.currentTime = 12
       const seeks = vi.spyOn(element, 'currentTime', 'set')
-      const emitted: ChannelMode[] = []
+      const emitted: (ChannelMode | undefined)[] = []
       browser.onChannelModeChanged = ({ mode }) => emitted.push(mode)
 
       browser.setChannelMode('left')

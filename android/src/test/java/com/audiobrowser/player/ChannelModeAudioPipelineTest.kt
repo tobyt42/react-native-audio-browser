@@ -7,6 +7,7 @@ import androidx.media3.common.audio.AudioProcessor
 import androidx.media3.common.audio.AudioProcessor.AudioFormat
 import androidx.media3.common.audio.ToInt16PcmAudioProcessor
 import androidx.media3.common.util.UnstableApi
+import com.audiobrowser.channelMix
 import com.google.common.collect.ImmutableList
 import com.margelo.nitro.audiobrowser.ChannelMode
 import java.io.ByteArrayOutputStream
@@ -35,7 +36,7 @@ class ChannelModeAudioPipelineTest {
     }
 
   private fun mixer(mode: ChannelMode = ChannelMode.STEREO) =
-    ChannelModeAudioProcessor().apply { this.mode = mode }
+    ChannelModeAudioProcessor().apply { this.mix = mode.channelMix() }
 
   /**
    * Little-endian 24-bit PCM whose top two bytes carry [samples]; the low byte is noise the sink's
@@ -149,7 +150,7 @@ class ChannelModeAudioPipelineTest {
   }
 
   @Test
-  fun `switching modes mid-stream applies at the next buffer through the pipeline`() {
+  fun `switching Mix mid-stream applies at the next buffer through the pipeline`() {
     val processor = mixer()
     val pipeline = pipeline(processor)
     assertFalse(pipeline.output.hasRemaining())
@@ -157,15 +158,18 @@ class ChannelModeAudioPipelineTest {
     pipeline.queueInput(pcm16(100, -200, 300, -400))
     assertEquals(listOf<Short>(100, -200, 300, -400), drain(pipeline).toShorts())
 
-    processor.mode = ChannelMode.LEFT
+    processor.mix = 0.0
     pipeline.queueInput(pcm16(100, -200, 300, -400))
     assertEquals(listOf<Short>(100, 100, 300, 300), drain(pipeline).toShorts())
 
-    processor.mode = ChannelMode.RIGHT
+    processor.mix = 1.0
+    pipeline.queueInput(pcm16(100, -200, 300, -400))
+    assertEquals(listOf<Short>(100, 100, -400, -400), drain(pipeline).toShorts())
+
     pipeline.queueInput(pcm16(100, -200, 300, -400))
     assertEquals(listOf<Short>(-200, -200, -400, -400), drain(pipeline).toShorts())
 
-    processor.mode = ChannelMode.STEREO
+    processor.mix = 0.5
     pipeline.queueInput(pcm16(1, 2))
     assertEquals(listOf<Short>(1, 2), drain(pipeline).toShorts())
   }

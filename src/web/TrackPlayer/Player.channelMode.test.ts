@@ -157,3 +157,27 @@ describe('web Channel Mode AudioContext', () => {
     expect(reachingDestination(secondCtx!)).toEqual([[['L'], ['R']]])
   })
 })
+
+describe('web Channel Mix', () => {
+  it('plays a fractional Mix through four gains and ramps later changes', async () => {
+    const browser = new NativeAudioBrowser()
+    browser.setChannelMix(0.3)
+    await browser.setupPlayer({ audioProcessing: true })
+    const ctx = onlyAudioContext()
+    const gains = ctx.nodes.filter(
+      (n) => n.kind === 'gain' && n.edges.some((e) => e.to.kind === 'merger')
+    )
+    expect(gains.map((n) => n.gain.value)).toEqual([0.7, 0.3, 0.7, 0.3])
+    expect(ears(ctx, 6)).toEqual({ left: ['L', 'R'], right: ['L', 'R'] })
+    browser.setChannelMix(0.8)
+    expect(gains.map((n) => n.gain.targets.at(-1))).toEqual([
+      { value: expect.closeTo(0.2), time: 0, constant: 0.01 },
+      { value: 0.8, time: 0, constant: 0.01 },
+      { value: expect.closeTo(0.2), time: 0, constant: 0.01 },
+      { value: 0.8, time: 0, constant: 0.01 }
+    ])
+    expect(ears(ctx, 1)).toEqual({ left: ['M'], right: ['M'] })
+    browser.setChannelMix(0.5)
+    expect(reachingDestination(ctx, 6)).toEqual([sixChannels])
+  })
+})

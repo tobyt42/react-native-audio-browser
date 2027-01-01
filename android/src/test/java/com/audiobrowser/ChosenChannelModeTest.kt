@@ -4,6 +4,7 @@ import com.audiobrowser.model.PlayerSetupOptions
 import com.audiobrowser.player.FakeChannelMixer
 import com.audiobrowser.player.Player
 import com.margelo.nitro.audiobrowser.ChannelMode
+import com.margelo.nitro.audiobrowser.ChannelModeChangedEvent
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Test
@@ -19,8 +20,12 @@ import org.robolectric.RuntimeEnvironment
  */
 @RunWith(RobolectricTestRunner::class)
 class ChosenChannelModeTest {
-  private val emitted = mutableListOf<ChannelMode>()
-  private val chosen = ChosenChannelMode { emitted.add(it) }
+  private val emitted = mutableListOf<ChannelMode?>()
+  private val events = mutableListOf<ChannelModeChangedEvent>()
+  private val chosen = ChosenChannelMode {
+    emitted.add(it.mode)
+    events.add(it)
+  }
   private val players = mutableListOf<Player>()
 
   private fun newPlayer(): Player =
@@ -29,6 +34,32 @@ class ChosenChannelModeTest {
       .also { players.add(it) }
 
   @After fun release() = players.forEach { it.destroy() }
+
+  @Test
+  fun `an intermediate mix chosen before setup emits once and reaches replacement players`() {
+    chosen.setMix(0.3, null)
+    chosen.setMix(0.3, null)
+    assertEquals(0.3, chosen.getMix(null), 0.0)
+    assertEquals(null, chosen.get(null))
+    val first = newPlayer()
+    chosen.handTo(first)
+    assertEquals(0.3, first.channelMix, 0.0)
+    val second = newPlayer()
+    chosen.handTo(second)
+    assertEquals(0.3, second.channelMix, 0.0)
+    assertEquals(listOf(0.3), events.map { it.mix })
+    assertEquals(listOf(null), events.map { it.mode })
+  }
+
+  @Test
+  fun `a runtime adopts an intermediate mix already playing`() {
+    val player = newPlayer()
+    player.channelMix = 0.7
+    chosen.handTo(player)
+    assertEquals(0.7, chosen.getMix(player), 0.0)
+    assertEquals(null, chosen.get(player))
+    assertEquals(listOf(0.7), events.map { it.mix })
+  }
 
   @Test
   fun `before setup it reports stereo`() {

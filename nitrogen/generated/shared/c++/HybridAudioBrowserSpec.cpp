@@ -162,6 +162,8 @@ namespace margelo::nitro::audiobrowser {
       prototype.registerHybridMethod("getVolume", &HybridAudioBrowserSpec::getVolume);
       prototype.registerHybridMethod("setChannelMode", &HybridAudioBrowserSpec::setChannelMode);
       prototype.registerHybridMethod("getChannelMode", &HybridAudioBrowserSpec::getChannelMode);
+      prototype.registerHybridMethod("setChannelMix", &HybridAudioBrowserSpec::setChannelMix);
+      prototype.registerHybridMethod("getChannelMix", &HybridAudioBrowserSpec::getChannelMix);
       prototype.registerHybridMethod("setRate", &HybridAudioBrowserSpec::setRate);
       prototype.registerHybridMethod("getRate", &HybridAudioBrowserSpec::getRate);
       prototype.registerHybridMethod("getProgress", &HybridAudioBrowserSpec::getProgress);

@@ -11,22 +11,27 @@ struct ChannelModeTapAudioMixTests {
 
   @Test
   func stereoPassesEveryChannelOfAMultichannelSource() async throws {
-    #expect(try await render(.stereo) == levels)
+    #expect(try await render(0.5) == levels)
   }
 
   @Test
   func leftPlaysTheSourcesRealFirstChannel() async throws {
-    #expect(try await render(.left) == [0.1, 0.1, 0, 0])
+    #expect(try await render(0) == [0.1, 0.1, 0, 0])
   }
 
   @Test
   func rightPlaysTheSourcesRealSecondChannel() async throws {
-    #expect(try await render(.right) == [0.2, 0.2, 0, 0])
+    #expect(try await render(1) == [0.2, 0.2, 0, 0])
   }
 
   @Test(arguments: [ChannelMode.left, .right])
   func disabledProcessingLeavesSelectedChannelsUnchanged(mode: ChannelMode) async throws {
-    #expect(try await render(mode, audioProcessing: false) == levels)
+    #expect(try await render(ChannelMix.position(mode), audioProcessing: false) == levels)
+  }
+
+  @Test
+  func aFractionalMixReachesThePreparedItemsTap() async throws {
+    #expect(try await render(0.25) == [0.125, 0.125, 0, 0])
   }
 
   @Test
@@ -44,15 +49,15 @@ struct ChannelModeTapAudioMixTests {
 
   // MARK: - Support
 
-  /// Renders the quad source through a mix playing `mode`, returning each output channel's level
+  /// Renders the quad source through a mix playing the selected Mix, returning each output channel's level
   /// at the first frame.
   @MainActor
-  private func render(_ mode: ChannelMode, audioProcessing: Bool = true) async throws -> [Float] {
+  private func render(_ mix: Double, audioProcessing: Bool = true) async throws -> [Float] {
     let (asset, loadedTrack) = try await quadTrack()
     let loader = MediaLoader(audioProcessing: audioProcessing) { src, _ in
       MediaResolvedUrl(url: src, headers: nil, userAgent: nil)
     }
-    loader.setChannelMode(mode)
+    loader.setChannelMix(mix)
     var prepared: AVPlayerItem?
     loader.onEvent = { event in
       if case let .prepared(item, _) = event { prepared = item }

@@ -109,9 +109,9 @@ export class Player {
    * and queue changes, stop and reset. Applied to the audio only through
    * `channelRouter`; without it, stored and reported only.
    */
-  protected _channelMode: ChannelMode = 'stereo'
+  protected _channelMix = 0.5
   /**
-   * The Web Audio graph that applies the Channel Mode. Exists only when setup
+   * The Web Audio graph that applies the Channel Mix. Exists only when setup
    * opted in with `audioProcessing`, because it needs CORS from every
    * source.
    */
@@ -194,7 +194,7 @@ export class Player {
     const player = new shaka.Player()
     try {
       if (audioProcessing) {
-        this.channelRouter = new ChannelRouter(element, this._channelMode)
+        this.channelRouter = new ChannelRouter(element, this._channelMix)
       }
       await player.attach(element)
     } catch (error) {
@@ -808,12 +808,36 @@ export class Player {
   }
 
   public setChannelMode(mode: ChannelMode): void {
-    this._channelMode = mode
-    this.channelRouter?.setMode(mode)
+    this.setChannelMix(mode === 'left' ? 0 : mode === 'right' ? 1 : 0.5)
   }
 
-  public getChannelMode(): ChannelMode {
-    return this._channelMode
+  public getChannelMode(): ChannelMode | undefined {
+    const mix = this.getChannelMix()
+    return mix === 0
+      ? 'left'
+      : mix === 0.5
+        ? 'stereo'
+        : mix === 1
+          ? 'right'
+          : undefined
+  }
+
+  public setChannelMix(mix: number): void {
+    if (Number.isNaN(mix)) throw new Error('Channel Mix must not be NaN')
+    const clamped = Math.max(0, Math.min(1, mix))
+    this._channelMix =
+      clamped <= 0.001
+        ? 0
+        : clamped >= 0.999
+          ? 1
+          : clamped >= 0.499 && clamped <= 0.501
+            ? 0.5
+            : clamped
+    this.channelRouter?.setMix(this._channelMix)
+  }
+
+  public getChannelMix(): number {
+    return this._channelMix
   }
 
   /** Closes the Channel Mode's `AudioContext`, for `dispose()`. */

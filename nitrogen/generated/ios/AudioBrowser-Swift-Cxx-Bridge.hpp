@@ -3113,6 +3113,21 @@ namespace margelo::nitro::audiobrowser::bridge::swift {
     return Func_void_std__optional_std__variant_nitro__NullType__SleepTimerTime__SleepTimerEndOfTrack___Wrapper(std::move(value));
   }
   
+  // pragma MARK: std::optional<ChannelMode>
+  /**
+   * Specialized version of `std::optional<ChannelMode>`.
+   */
+  using std__optional_ChannelMode_ = std::optional<ChannelMode>;
+  inline std::optional<ChannelMode> create_std__optional_ChannelMode_(const ChannelMode& value) noexcept {
+    return std::optional<ChannelMode>(value);
+  }
+  inline bool has_value_std__optional_ChannelMode_(const std::optional<ChannelMode>& optional) noexcept {
+    return optional.has_value();
+  }
+  inline ChannelMode get_std__optional_ChannelMode_(const std::optional<ChannelMode>& optional) noexcept {
+    return optional.value();
+  }
+  
   // pragma MARK: std::function<void(const ChannelModeChangedEvent& /* data */)>
   /**
    * Specialized version of `std::function<void(const ChannelModeChangedEvent&)>`.
@@ -3693,13 +3708,13 @@ namespace margelo::nitro::audiobrowser::bridge::swift {
     return Result<double>::withError(error);
   }
   
-  // pragma MARK: Result<ChannelMode>
-  using Result_ChannelMode_ = Result<ChannelMode>;
-  inline Result_ChannelMode_ create_Result_ChannelMode_(ChannelMode value) noexcept {
-    return Result<ChannelMode>::withValue(std::move(value));
+  // pragma MARK: Result<std::optional<ChannelMode>>
+  using Result_std__optional_ChannelMode__ = Result<std::optional<ChannelMode>>;
+  inline Result_std__optional_ChannelMode__ create_Result_std__optional_ChannelMode__(std::optional<ChannelMode> value) noexcept {
+    return Result<std::optional<ChannelMode>>::withValue(std::move(value));
   }
-  inline Result_ChannelMode_ create_Result_ChannelMode_(const std::exception_ptr& error) noexcept {
-    return Result<ChannelMode>::withError(error);
+  inline Result_std__optional_ChannelMode__ create_Result_std__optional_ChannelMode__(const std::exception_ptr& error) noexcept {
+    return Result<std::optional<ChannelMode>>::withError(error);
   }
   
   // pragma MARK: Result<Progress>

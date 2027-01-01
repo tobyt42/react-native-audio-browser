@@ -107,7 +107,8 @@
   }
 
   struct ChannelModeChangedEvent {
-    var mode: ChannelMode
+    var mode: ChannelMode?
+    var mix: Double
   }
 
   enum CarPlaySiriListButtonPosition {

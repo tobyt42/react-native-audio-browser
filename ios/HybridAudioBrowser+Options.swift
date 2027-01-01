@@ -34,8 +34,8 @@ public extension HybridAudioBrowser {
           engine: newEngine,
           callbacks: self,
           retry: RetryLoop(online: networkMonitor.isOnline),
-          // Kept by the bridge, so a mode set before setup, or on the player this one replaces, stays.
-          channelMode: channelMode,
+          // Kept by the bridge, so a Mix set before setup, or on the player this one replaces, stays.
+          channelMix: channelMix,
         )
         if let retry = options.retry { newPlayer.retry.updatePolicy(from: retry) }
         newEngine.nowPlayingUpdater.source = newPlayer

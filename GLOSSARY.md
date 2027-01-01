@@ -265,11 +265,17 @@ The player of the **Remote Output** that plays: what the Player sends an item to
 
 _Avoid_: remote player, target.
 
+### Channel Mix
+
+The Player's position on a scale from all-left (0) to all-right (1). The centre (0.5) is the source unchanged; every other position plays a crossfade of the two sides, `(1 − p)·left + p·right`, in both ears as centred mono. It is kept across Tracks and reported even when processing is disabled or the source/output cannot apply it. A **Remote Output** plays the source unchanged.
+
+_Avoid_: balance (turns one side down but keeps stereo), pan (places a mono source), blend (only the positions between the centre and an end).
+
 ### Channel Mode
 
-The Player's selected source channels: `'stereo'`, or only `'left'` or `'right'`, played in both ears as centred mono when applied. Selection is kept across Tracks and reported even when processing is disabled or the source/output cannot apply it. A **Remote Output** plays the source unchanged.
+A named point on the **Channel Mix**: `'left'` is all-left, `'right'` is all-right, `'stereo'` is the centre.
 
-_Avoid_: channel (alone: a notification channel, or a station), balance, pan.
+_Avoid_: channel (alone: a notification channel, or a station).
 
 ## Playback state
 

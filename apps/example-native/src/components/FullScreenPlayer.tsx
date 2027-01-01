@@ -30,6 +30,7 @@ import {
   toggleShuffle,
   useActiveTrack,
   useChannelMode,
+  useChannelMix,
   useEqualizerSettings,
   useOutput,
   useNowPlaying,
@@ -67,7 +68,9 @@ const CHANNEL_MODE_LABELS: Record<ChannelMode, string> = {
 
 function cycleChannelMode() {
   const modes: ChannelMode[] = ['stereo', 'left', 'right']
-  const nextIndex = (modes.indexOf(getChannelMode()) + 1) % modes.length
+  const current = getChannelMode()
+  const currentIndex = current === undefined ? -1 : modes.indexOf(current)
+  const nextIndex = (currentIndex + 1) % modes.length
   setChannelMode(modes[nextIndex])
 }
 
@@ -90,6 +93,8 @@ export function FullScreenPlayer({ visible, onClose }: Props) {
   const repeatMode = useRepeatMode()
   const sleepTimerActive = useSleepTimerActive()
   const channelMode = useChannelMode()
+  const channelMix = useChannelMix()
+  const mixPercent = Math.round(channelMix * 100)
   const equalizerSettings = useEqualizerSettings()
   const output = useOutput()
   const showInactiveLoopRange = !loopRange && track != null && !track.live
@@ -341,7 +346,11 @@ export function FullScreenPlayer({ visible, onClose }: Props) {
                 { opacity: pressed ? 0.5 : 1 }
               ]}
               onPress={cycleChannelMode}
-              accessibilityLabel={`Channel Mode: ${channelMode}`}
+              accessibilityLabel={
+                channelMode === undefined
+                  ? `Channel Mix: ${100 - mixPercent}% left, ${mixPercent}% right`
+                  : `Channel Mode: ${channelMode}`
+              }
             >
               <Text
                 style={[
@@ -349,7 +358,9 @@ export function FullScreenPlayer({ visible, onClose }: Props) {
                   channelMode !== 'stereo' && styles.rateLabelActive
                 ]}
               >
-                {CHANNEL_MODE_LABELS[channelMode]}
+                {channelMode === undefined
+                  ? `L${100 - mixPercent}/R${mixPercent}`
+                  : CHANNEL_MODE_LABELS[channelMode]}
               </Text>
             </Pressable>
             <Pressable

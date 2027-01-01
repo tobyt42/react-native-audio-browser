@@ -12,6 +12,7 @@
 
 #include "ChannelMode.hpp"
 #include "JChannelMode.hpp"
+#include <optional>
 
 namespace margelo::nitro::audiobrowser {
 
@@ -34,8 +35,11 @@ namespace margelo::nitro::audiobrowser {
       static const auto clazz = javaClassStatic();
       static const auto fieldMode = clazz->getField<JChannelMode>("mode");
       jni::local_ref<JChannelMode> mode = this->getFieldValue(fieldMode);
+      static const auto fieldMix = clazz->getField<double>("mix");
+      double mix = this->getFieldValue(fieldMix);
       return ChannelModeChangedEvent(
-        mode->toCpp()
+        mode != nullptr ? std::make_optional(mode->toCpp()) : std::nullopt,
+        mix
       );
     }
 
@@ -45,12 +49,13 @@ namespace margelo::nitro::audiobrowser {
      */
     [[maybe_unused]]
     static jni::local_ref<JChannelModeChangedEvent::javaobject> fromCpp(const ChannelModeChangedEvent& value) {
-      using JSignature = JChannelModeChangedEvent(jni::alias_ref<JChannelMode>);
+      using JSignature = JChannelModeChangedEvent(jni::alias_ref<JChannelMode>, double);
       static const auto clazz = javaClassStatic();
       static const auto create = clazz->getStaticMethod<JSignature>("fromCpp");
       return create(
         clazz,
-        JChannelMode::fromCpp(value.mode)
+        value.mode.has_value() ? JChannelMode::fromCpp(value.mode.value()) : nullptr,
+        value.mix
       );
     }
   };

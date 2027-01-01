@@ -246,7 +246,9 @@ export interface AudioBrowser extends HybridObject<{
   setVolume(level: number): void
   getVolume(): number
   setChannelMode(mode: ChannelMode): void
-  getChannelMode(): ChannelMode
+  getChannelMode(): ChannelMode | undefined
+  setChannelMix(mix: number): void
+  getChannelMix(): number
   setRate(rate: number): void
   getRate(): number
   getProgress(): Progress

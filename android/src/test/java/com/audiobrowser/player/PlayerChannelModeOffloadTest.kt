@@ -31,6 +31,19 @@ class PlayerChannelModeOffloadTest {
   @After fun release() = player.destroy()
 
   @Test
+  fun `only the exact snapped centre permits offload when processing is enabled`() {
+    player.setup(PlayerSetupOptions(audioProcessing = true, audioOffload = offload))
+    player.channelMix = 0.3
+    assertEquals(AUDIO_OFFLOAD_MODE_DISABLED, offloadPreferences.audioOffloadMode)
+    player.channelMix = 0.501
+    assertEquals(AUDIO_OFFLOAD_MODE_ENABLED, offloadPreferences.audioOffloadMode)
+    player.channelMix = 0.502
+    assertEquals(AUDIO_OFFLOAD_MODE_DISABLED, offloadPreferences.audioOffloadMode)
+    player.setup(PlayerSetupOptions(audioProcessing = false, audioOffload = offload))
+    assertEquals(AUDIO_OFFLOAD_MODE_ENABLED, offloadPreferences.audioOffloadMode)
+  }
+
+  @Test
   fun `disabled processing leaves configured offload untouched for every selection`() {
     for (setup in
       listOf(

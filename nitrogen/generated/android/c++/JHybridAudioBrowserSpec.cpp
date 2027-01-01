@@ -1689,10 +1689,19 @@ namespace margelo::nitro::audiobrowser {
     static const auto method = _javaPart->javaClassStatic()->getMethod<void(jni::alias_ref<JChannelMode> /* mode */)>("setChannelMode");
     method(_javaPart, JChannelMode::fromCpp(mode));
   }
-  ChannelMode JHybridAudioBrowserSpec::getChannelMode() {
+  std::optional<ChannelMode> JHybridAudioBrowserSpec::getChannelMode() {
     static const auto method = _javaPart->javaClassStatic()->getMethod<jni::local_ref<JChannelMode>()>("getChannelMode");
     auto __result = method(_javaPart);
-    return __result->toCpp();
+    return __result != nullptr ? std::make_optional(__result->toCpp()) : std::nullopt;
+  }
+  void JHybridAudioBrowserSpec::setChannelMix(double mix) {
+    static const auto method = _javaPart->javaClassStatic()->getMethod<void(double /* mix */)>("setChannelMix");
+    method(_javaPart, mix);
+  }
+  double JHybridAudioBrowserSpec::getChannelMix() {
+    static const auto method = _javaPart->javaClassStatic()->getMethod<double()>("getChannelMix");
+    auto __result = method(_javaPart);
+    return __result;
   }
   void JHybridAudioBrowserSpec::setRate(double rate) {
     static const auto method = _javaPart->javaClassStatic()->getMethod<void(double /* rate */)>("setRate");

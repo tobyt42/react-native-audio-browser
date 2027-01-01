@@ -32,6 +32,7 @@
 namespace margelo::nitro::audiobrowser { enum class ChannelMode; }
 
 #include "ChannelMode.hpp"
+#include <optional>
 
 namespace margelo::nitro::audiobrowser {
 
@@ -40,11 +41,12 @@ namespace margelo::nitro::audiobrowser {
    */
   struct ChannelModeChangedEvent final {
   public:
-    ChannelMode mode     SWIFT_PRIVATE;
+    std::optional<ChannelMode> mode     SWIFT_PRIVATE;
+    double mix     SWIFT_PRIVATE;
 
   public:
     ChannelModeChangedEvent() = default;
-    explicit ChannelModeChangedEvent(ChannelMode mode): mode(mode) {}
+    explicit ChannelModeChangedEvent(std::optional<ChannelMode> mode, double mix): mode(mode), mix(mix) {}
 
   public:
     friend bool operator==(const ChannelModeChangedEvent& lhs, const ChannelModeChangedEvent& rhs) = default;
@@ -60,12 +62,14 @@ namespace margelo::nitro {
     static inline margelo::nitro::audiobrowser::ChannelModeChangedEvent fromJSI(jsi::Runtime& runtime, const jsi::Value& arg) {
       jsi::Object obj = arg.asObject(runtime);
       return margelo::nitro::audiobrowser::ChannelModeChangedEvent(
-        JSIConverter<margelo::nitro::audiobrowser::ChannelMode>::fromJSI(runtime, obj.getProperty(runtime, PropNameIDCache::get(runtime, "mode")))
+        JSIConverter<std::optional<margelo::nitro::audiobrowser::ChannelMode>>::fromJSI(runtime, obj.getProperty(runtime, PropNameIDCache::get(runtime, "mode"))),
+        JSIConverter<double>::fromJSI(runtime, obj.getProperty(runtime, PropNameIDCache::get(runtime, "mix")))
       );
     }
     static inline jsi::Value toJSI(jsi::Runtime& runtime, const margelo::nitro::audiobrowser::ChannelModeChangedEvent& arg) {
       jsi::Object obj(runtime);
-      obj.setProperty(runtime, PropNameIDCache::get(runtime, "mode"), JSIConverter<margelo::nitro::audiobrowser::ChannelMode>::toJSI(runtime, arg.mode));
+      obj.setProperty(runtime, PropNameIDCache::get(runtime, "mode"), JSIConverter<std::optional<margelo::nitro::audiobrowser::ChannelMode>>::toJSI(runtime, arg.mode));
+      obj.setProperty(runtime, PropNameIDCache::get(runtime, "mix"), JSIConverter<double>::toJSI(runtime, arg.mix));
       return obj;
     }
     static inline bool canConvert(jsi::Runtime& runtime, const jsi::Value& value) {
@@ -76,7 +80,8 @@ namespace margelo::nitro {
       if (!nitro::isPlainObject(runtime, obj)) {
         return false;
       }
-      if (!JSIConverter<margelo::nitro::audiobrowser::ChannelMode>::canConvert(runtime, obj.getProperty(runtime, PropNameIDCache::get(runtime, "mode")))) return false;
+      if (!JSIConverter<std::optional<margelo::nitro::audiobrowser::ChannelMode>>::canConvert(runtime, obj.getProperty(runtime, PropNameIDCache::get(runtime, "mode")))) return false;
+      if (!JSIConverter<double>::canConvert(runtime, obj.getProperty(runtime, PropNameIDCache::get(runtime, "mix")))) return false;
       return true;
     }
   };
